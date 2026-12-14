@@ -6,12 +6,15 @@ La extensión reúne en un panel herramientas de control de versiones, integraci
 
 ## Entorno de trabajo
 
-- Visual Studio Code 1.100.0 o posterior, conectado a WSL y con la extensión instalada en ese entorno.
+El proyecto está enfocado al uso de WSL y es compatible con Linux. El uso nativo en Windows queda fuera del ámbito de compatibilidad; no se asume responsabilidad por los fallos de compatibilidad derivados de ese uso.
+
+- Visual Studio Code 1.100.0 o posterior, ejecutado en Linux o conectado a WSL, con la extensión instalada en ese entorno Linux.
+- Bash configurado como shell de la terminal integrada de VS Code y utilidades GNU coreutils disponibles en `PATH`. El reseteo de credenciales SVN utiliza `rm -rf --` y `printf`.
 - Entorno gvhidradev, con los proyectos bajo `~/gvhidra/gvhidradev/htdocs/`.
-- Git o Subversion disponibles en WSL, según el repositorio del proyecto.
+- Git o Subversion disponibles en el entorno Linux, según el repositorio del proyecto.
 - Para corregir código: PHP y PHP CS Fixer disponibles en el entorno de ejecución de la extensión.
 - Para depurar: Xdebug 3 configurado en el servidor PHP y un adaptador de depuración PHP instalado en VS Code.
-- Para gestionar los contenedores: Docker con el comando `docker compose` disponible en WSL y acceso al servicio de Docker.
+- Para gestionar los contenedores: Docker con el comando `docker compose` disponible en el entorno Linux y acceso al servicio de Docker.
 - Para la sección Codex: la extensión OpenAI ChatGPT (`openai.chatgpt`) con su ejecutable de Codex accesible, y acceso al repositorio de plugins de Laberit.
 
 Cada herramienta requiere sus propias dependencias y los permisos de acceso a los repositorios o servicios que se utilicen.
@@ -66,7 +69,7 @@ Cada clonado solicita usuario y contraseña o token, también con un repositorio
 | **Update desde URL** | Actualiza la copia de trabajo desde la URL indicada mediante `svn switch`, permitiendo cambiar la rama o ruta del repositorio asociada. |
 | **Commit desde URL** | Comprueba que la copia de trabajo corresponde a la URL indicada, solicita un comentario y publica sus cambios mediante `svn commit`. |
 | **Gestionar credenciales del proyecto** | Solicita y guarda el usuario y la contraseña SVN del proyecto identificado por el directorio de trabajo, que debe estar bajo `htdocs`. |
-| **Resetear credenciales globales** | Solicita confirmación y elimina el contenido de `~/.subversion/auth`, incluidas las credenciales guardadas para otros repositorios del usuario. |
+| **Resetear credenciales globales** | Solicita confirmación y elimina el contenido de `~/.subversion/auth`, incluidas las credenciales guardadas para otros repositorios del usuario. Muestra el comando y su resultado o errores en la terminal SVN. |
 | **Mostrar historial del fichero activo** | Muestra en una terminal el historial SVN del fichero abierto, siempre que pertenezca a la copia de trabajo detectada. |
 | **Abrir Source Control** | Abre la vista de control de código fuente de VS Code. |
 
