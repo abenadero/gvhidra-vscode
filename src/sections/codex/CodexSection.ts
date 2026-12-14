@@ -5,8 +5,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import * as vscode from 'vscode';
+import { WorkingDirectoryControl } from '../../common/WorkingDirectoryControl';
 import { WebviewControls } from '../../webview/components/WebviewControls';
 import { sectionMarkup, WebviewSection } from '../WebviewSection';
+import { readInstalledSkills } from './CodexSkills';
 import { isGitAuthenticationError, promptForMarketplaceGitEnvironment } from './MarketplaceGitAuthentication';
 
 const execFileAsync = promisify(execFile);
@@ -78,6 +80,15 @@ export class CodexSection extends WebviewSection {
                     icon: 'sparkles',
                     tooltip: 'Consultar y seleccionar un plugin disponible'
                 }
+            ),
+            WebviewControls.setButton(
+                `${this.id}.listSkills`,
+                'Listar skills instaladas',
+                {
+                    variant: 'secondary',
+                    icon: 'book',
+                    tooltip: 'Listar las skills del Codex incluido en la extensión de VS Code'
+                }
             )
         ].join(''), {
             icon: 'sparkles',
@@ -87,7 +98,7 @@ export class CodexSection extends WebviewSection {
     }
 
     /**
-     * Ejecuta una acción de instalación publicada por la sección.
+     * Ejecuta una acción publicada por la sección.
      *
      * @param action Nombre local de la acción solicitada.
      * @returns `true` si la acción es conocida; en caso contrario, `false`.
@@ -101,6 +112,10 @@ export class CodexSection extends WebviewSection {
             await this.chooseAndInstallPlugin();
             return true;
         }
+        if (action === 'listSkills') {
+            await this.listSkills();
+            return true;
+        }
         return false;
     }
 
@@ -110,13 +125,55 @@ export class CodexSection extends WebviewSection {
      * @returns Ruta del ejecutable o `undefined` cuando no se encuentra.
      */
     private async requireExecutable(): Promise<string | undefined> {
-        this.executable ??= await findCodexExecutable();
+        this.executable = await findCodexExecutable();
         if (!this.executable) {
             void vscode.window.showErrorMessage(
                 'No se encuentra el ejecutable de Codex instalado por la extensión OpenAI ChatGPT de VS Code.'
             );
         }
         return this.executable;
+    }
+
+    /** Muestra las skills que el Codex de VS Code descubre para el proyecto activo. */
+    private async listSkills(): Promise<void> {
+        const executable = await this.requireExecutable();
+        if (!executable) {
+            return;
+        }
+
+        try {
+            const cwd = WorkingDirectoryControl.current()?.fsPath ?? homedir();
+            const { skills, errors } = await vscode.window.withProgress(
+                { location: vscode.ProgressLocation.Notification, title: 'Consultando skills instaladas…' },
+                () => readInstalledSkills(executable, cwd)
+            );
+            if (errors.length > 0) {
+                void vscode.window.showWarningMessage(
+                    `No se pudieron cargar algunas skills:\n${errors.join('\n')}`
+                );
+            }
+            if (skills.length === 0) {
+                if (errors.length === 0) {
+                    void vscode.window.showInformationMessage('No hay skills instaladas en el Codex de VS Code.');
+                }
+                return;
+            }
+            await vscode.window.showQuickPick(
+                skills.map(skill => ({
+                    label: skill.name,
+                    description: `${skill.scope} · ${skill.enabled ? 'Habilitada' : 'Deshabilitada'}`,
+                    detail: `${skill.description}\n${skill.path}`
+                })),
+                {
+                    title: 'Skills instaladas en Codex de VS Code',
+                    placeHolder: 'Filtra las skills por nombre, descripción o ruta',
+                    matchOnDescription: true,
+                    matchOnDetail: true
+                }
+            );
+        } catch (error) {
+            showCodexError('No se pudieron listar las skills instaladas', error);
+        }
     }
 
     /**
@@ -221,12 +278,18 @@ export class CodexSection extends WebviewSection {
 }
 
 /**
- * Busca dentro de las instalaciones remota y local de VS Code partiendo
- * siempre del HOME actual. Se elige la extensión ChatGPT más reciente.
+ * Prioriza la extensión ChatGPT registrada en VS Code. Si no está registrada,
+ * busca sus instalaciones remota y local, de la más reciente a la más antigua.
+ * Solo acepta el binario de la plataforma y arquitectura actuales; nunca usa PATH.
  *
  * @returns Ruta del primer ejecutable accesible o `undefined` si no existe.
  */
 async function findCodexExecutable(): Promise<string | undefined> {
+    const extension = vscode.extensions.getExtension('openai.chatgpt');
+    if (extension) {
+        return accessibleCodexExecutable(extension.extensionPath);
+    }
+
     const extensionRoots = [
         join(homedir(), '.vscode-server', 'extensions'),
         join(homedir(), '.vscode-server-insiders', 'extensions'),
@@ -245,30 +308,27 @@ async function findCodexExecutable(): Promise<string | undefined> {
         }
 
         for (const extensionName of extensionNames) {
-            const binDirectory = join(extensionRoot, extensionName, 'bin');
-            let platformDirectories: string[];
-            try {
-                platformDirectories = await readdir(binDirectory);
-            } catch {
-                continue;
-            }
-
-            for (const platformDirectory of platformDirectories) {
-                const executable = join(
-                    binDirectory,
-                    platformDirectory,
-                    process.platform === 'win32' ? 'codex.exe' : 'codex'
-                );
-                try {
-                    await access(executable, constants.X_OK);
-                    return executable;
-                } catch {
-                    // Continúa con otra arquitectura o versión de la extensión.
-                }
+            const executable = await accessibleCodexExecutable(join(extensionRoot, extensionName));
+            if (executable) {
+                return executable;
             }
         }
     }
     return undefined;
+}
+
+/** Resuelve únicamente el binario de Codex correspondiente al host actual. */
+async function accessibleCodexExecutable(extensionPath: string): Promise<string | undefined> {
+    const architecture = process.arch === 'x64' ? 'x86_64'
+        : process.arch === 'arm64' ? 'aarch64' : process.arch;
+    const executable = join(extensionPath, 'bin', `${process.platform}-${architecture}`,
+        process.platform === 'win32' ? 'codex.exe' : 'codex');
+    try {
+        await access(executable, constants.X_OK);
+        return executable;
+    } catch {
+        return undefined;
+    }
 }
 
 /**

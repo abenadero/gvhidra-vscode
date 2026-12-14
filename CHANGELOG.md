@@ -4,12 +4,14 @@
 
 ### Features
 
+- Codex: listado de skills instaladas.
 - Git y SVN: último tag visible al escribir uno nuevo.
 - Utils: vaciado de logs PHP.
 - Utils: botones de logs agrupados y Zone.Identifier al final.
 
 ### Solved Issues
 
+- Codex: selección del ejecutable registrado y de la arquitectura correcta.
 - Estilo Primary en Fix project e Instalar skills del am-marketplace.
 - Documentation: URL del manual actualizada.
 - Documentadas las dependencias de Bash y la compatibilidad con WSL y Linux.

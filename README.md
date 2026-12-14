@@ -77,12 +77,13 @@ Las credenciales del proyecto se guardan en `~/.subversion/auth/<ruta-del-proyec
 
 ## Codex
 
-Localiza el ejecutable de Codex incluido en la extensión OpenAI ChatGPT y muestra su versión. Si no encuentra el ejecutable, indica **No disponible**.
+Localiza el ejecutable de Codex incluido en la extensión OpenAI ChatGPT y muestra su versión. Prioriza la instalación registrada en VS Code y utiliza el binario de la arquitectura del host. Si no encuentra el ejecutable, indica **No disponible**.
 
 | Elemento | Funcionalidad |
 | --- | --- |
 | **Instalar am-marketplace** | Registra el marketplace de plugins de Laberit desde `https://gitlab.laberit.com/am/ia/plugins/am-marketplace/codex.git`, utilizando la rama `main`. Si Git necesita autenticación, solicita el usuario y la contraseña o token de GitLab (oculto) y reintenta la instalación. Las credenciales introducidas se utilizan solo durante esa instalación. |
 | **Instalar skills del am-marketplace** | Consulta los plugins disponibles en `am-marketplace`, muestra un selector e instala el elemento elegido mediante Codex. Requiere haber registrado el marketplace. |
+| **Listar skills instaladas** | Muestra las skills que detecta el Codex incluido en OpenAI ChatGPT para el proyecto activo (o la carpeta personal si no hay proyecto), con su descripción, ruta y estado. Incluye las skills de plugins y las deshabilitadas. |
 
 ## PHP CS Fixer
 

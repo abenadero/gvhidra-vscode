@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const childProcess = require('node:child_process');
-const { mkdtemp, readFile, rm, stat, writeFile } = require('node:fs/promises');
+const { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } = require('node:fs/promises');
 const http = require('node:http');
 const Module = require('node:module');
 const { tmpdir } = require('node:os');
@@ -10,17 +10,32 @@ const { promisify } = require('node:util');
 
 const exec = promisify(childProcess.execFile);
 const marketplaceUrl = 'https://gitlab.laberit.com/am/ia/plugins/am-marketplace/codex.git';
-let answers, prompts, errors, information, runs, runCommand, renderCount, sandbox;
+let answers, prompts, errors, information, warnings, picks, runs, runCommand, renderCount, sandbox;
+let extensionPath, executable, directTimeout;
+const architecture = process.arch === 'x64' ? 'x86_64' : process.arch === 'arm64' ? 'aarch64' : process.arch;
+const platformDirectory = `${process.platform}-${architecture}`;
 const vscode = {
     ProgressLocation: { Notification: 15 },
+    extensions: {
+        getExtension: id => {
+            assert.equal(id, 'openai.chatgpt');
+            return { extensionPath };
+        }
+    },
+    workspace: {},
     window: {
         withProgress: async (_options, task) => task(),
         showInputBox: async options => { prompts.push(options); return answers.shift(); },
         showErrorMessage: async message => { errors.push(message); },
-        showInformationMessage: async message => { information.push(message); }
+        showInformationMessage: async message => { information.push(message); },
+        showWarningMessage: async message => { warnings.push(message); },
+        showQuickPick: async (items, options) => { picks.push({ items, options }); }
     }
 };
-const execFileMock = () => { throw new Error('Use the promisified command runner'); };
+const execFileMock = (file, args, options, callback) => {
+    runs.push({ executable: file, args, options });
+    return childProcess.execFile(file, args, { ...options, timeout: directTimeout ?? options.timeout }, callback);
+};
 execFileMock[promisify.custom] = async (executable, args, options) => {
     runs.push({ executable, args, options });
     return runCommand(executable, args, options);
@@ -32,12 +47,18 @@ Module._load = function (name, ...args) {
     return originalLoad.call(this, name, ...args);
 };
 const { CodexSection } = require('../out/sections/codex/CodexSection');
+const { readInstalledSkills } = require('../out/sections/codex/CodexSkills');
 const { promptForMarketplaceGitEnvironment } = require('../out/sections/codex/MarketplaceGitAuthentication');
 Module._load = originalLoad;
 
 beforeEach(async t => {
     sandbox = await mkdtemp(path.join(tmpdir(), "gvhidra codex's "));
     const directory = sandbox;
+    extensionPath = path.join(sandbox, 'registered-openai-extension');
+    executable = path.join(extensionPath, 'bin', platformDirectory, 'codex');
+    await mkdir(path.dirname(executable), { recursive: true });
+    await writeFile(executable, '');
+    await chmod(executable, 0o755);
     const config = path.join(directory, 'gitconfig');
     await writeFile(config, '[credential]\n\thelper =\n');
     // Keep real Git calls isolated from the user's credentials and configuration.
@@ -63,15 +84,18 @@ beforeEach(async t => {
     prompts = [];
     errors = [];
     information = [];
+    warnings = [];
+    picks = [];
     runs = [];
     renderCount = 0;
+    directTimeout = undefined;
+    vscode.workspace.workspaceFolders = undefined;
+    vscode.window.activeTextEditor = undefined;
     runCommand = async () => ({ stdout: '', stderr: '' });
 });
 
 function section() {
-    const value = new CodexSection(() => { renderCount++; });
-    value.executable = '/fake/codex';
-    return value;
+    return new CodexSection(() => { renderCount++; });
 }
 
 function authenticationError(detail = 'fatal: could not read Username for https://gitlab.laberit.com: terminal prompts disabled') {
@@ -213,4 +237,100 @@ test('temporary credentials authenticate a real HTTP Git request and remain scop
             return true;
         });
     }
+});
+
+async function appServerFixture(scenario = {}) {
+    await copyFile(path.join(__dirname, 'support', 'codex-app-server.cjs'), executable);
+    await writeFile(executable + '.json', JSON.stringify(scenario));
+    await chmod(executable, 0o755);
+}
+
+function skill(name, enabled = true, scope = 'user') {
+    return { name, description: `Description of ${name}`, path: `/skills/${name}/SKILL.md`, enabled, scope };
+}
+
+test('renders a secondary skills button using the registered extension binary for this architecture', async () => {
+    runCommand = async () => ({ stdout: 'codex-cli 1.2.3\n', stderr: '' });
+    const markup = await section().render();
+    assert.match(markup, /button--secondary[^>]+data-command="codex.listSkills"/);
+    assert.match(markup, /Listar skills instaladas/);
+    assert.match(markup, /1\.2\.3/);
+    assert.equal(runs[0].executable, executable);
+    assert.deepEqual(runs[0].args, ['--version']);
+});
+
+test('lists enabled, disabled and plugin skills from the extension app-server for the active workspace', async () => {
+    await appServerFixture({ skills: [skill('zeta'), { ...skill('plugin:alpha', false, 'repo'), pluginId: 'plugin' }] });
+    vscode.workspace.workspaceFolders = [{ uri: { fsPath: sandbox } }];
+    const activeFolder = path.join(sandbox, 'active project');
+    await mkdir(activeFolder);
+    vscode.window.activeTextEditor = { document: { uri: { fsPath: path.join(activeFolder, 'file.php') } } };
+    vscode.workspace.getWorkspaceFolder = () => ({ uri: { fsPath: activeFolder } });
+    assert.equal(await section().handleAction('listSkills'), true);
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0].executable, executable);
+    assert.deepEqual(runs[0].args, ['app-server']);
+    assert.equal(runs[0].options.cwd, activeFolder);
+    const messages = (await readFile(executable + '.requests', 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(messages.map(message => message.method), ['initialize', 'initialized', 'skills/list']);
+    assert.deepEqual(messages[2].params, { cwds: [activeFolder], forceReload: true });
+    assert.deepEqual(picks[0].items.map(item => item.label), ['plugin:alpha', 'zeta']);
+    assert.match(picks[0].items[0].description, /Deshabilitada/);
+    assert.match(picks[0].items[0].detail, /Description of plugin:alpha\n\/skills\/plugin:alpha\/SKILL.md/);
+    assert.deepEqual(errors, []);
+    assert.equal(renderCount, 0);
+});
+
+test('uses the home directory without a project and reports an empty skills list', async () => {
+    await appServerFixture();
+    await section().handleAction('listSkills');
+    assert.equal(runs[0].options.cwd, require('node:os').homedir());
+    assert.deepEqual(information, ['No hay skills instaladas en el Codex de VS Code.']);
+    assert.deepEqual(picks, []);
+    assert.deepEqual(errors, []);
+});
+
+test('shows skill loading errors alongside the skills that were loaded', async () => {
+    await appServerFixture({ skills: [skill('valid')], errors: [{ path: '/bad/SKILL.md', message: 'Invalid metadata' }] });
+    await section().handleAction('listSkills');
+    assert.match(warnings[0], /\/bad\/SKILL.md: Invalid metadata/);
+    assert.equal(picks[0].items.length, 1);
+    assert.deepEqual(information, []);
+});
+
+test('reports protocol failures, malformed responses and early exit instead of an empty skills list', async () => {
+    for (const scenario of [
+        { initializeError: true }, { rpcError: true }, { malformed: true }, { invalidSkills: true }, { earlyExit: true }
+    ]) {
+        await appServerFixture(scenario);
+        await section().handleAction('listSkills');
+    }
+    assert.equal(errors.length, 5);
+    assert.match(errors[0], /Initialization failed/);
+    assert.match(errors[1], /Skills failed/);
+    assert.match(errors[3], /lista de skills no válida/);
+    assert.match(errors[4], /finalizó sin devolver/);
+    assert.deepEqual(information, []);
+    assert.deepEqual(picks, []);
+});
+
+test('terminates an unresponsive app-server when the query times out', async () => {
+    await appServerFixture({ hang: true });
+    directTimeout = 250;
+    await assert.rejects(readInstalledSkills(executable, sandbox));
+});
+
+test('does not use PATH, another architecture or a cached executable when the registered binary is unavailable', async () => {
+    const value = section();
+    await value.render();
+    const wrongArchitecture = path.join(extensionPath, 'bin', 'other-architecture', 'codex');
+    await mkdir(path.dirname(wrongArchitecture));
+    await copyFile(executable, wrongArchitecture);
+    await rm(executable);
+    const previousRuns = runs.length;
+    assert.equal(await value.handleAction('listSkills'), true);
+    assert.equal(runs.length, previousRuns);
+    assert.match(errors[0], /ejecutable de Codex instalado por la extensión/);
+    assert.match(await value.render(), /No disponible/);
+    assert.deepEqual(picks, []);
 });
