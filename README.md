@@ -170,7 +170,7 @@ Reúne accesos que se abren en el navegador.
 | **Jenkins** | Abre el servidor Jenkins de la GVA. |
 | **Web Oficial** | Abre el apartado de descargas de la web oficial de gvHIDRA. |
 
-Las direcciones de **Manual** y **Wiki** se pueden ajustar en la configuración de VS Code buscando sus identificadores. Sus valores predeterminados son `https://example.com/manual` y `https://example.com/wiki`; deben sustituirse por las direcciones del entorno que se vaya a utilizar. El acceso a los servicios depende de la conectividad y los permisos del usuario.
+Las direcciones de **Manual** y **Wiki** se pueden ajustar en la configuración de VS Code buscando sus identificadores. El valor predeterminado de **Manual** es `https://gvhidra.gva.es/es/manual`. El de **Wiki** es `https://example.com/wiki` y debe sustituirse por la dirección del entorno que se vaya a utilizar. El acceso a los servicios depende de la conectividad y los permisos del usuario.
 
 ## Desarrollo y empaquetado
 

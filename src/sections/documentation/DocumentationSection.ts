@@ -53,7 +53,7 @@ export class DocumentationSection extends WebviewSection {
     public async handleAction(action: string): Promise<boolean> {
         const configuration = vscode.workspace.getConfiguration('gvhidra.documentation');
         const urls: Record<string, string> = {
-            manual: configuration.get<string>('manualUrl', 'https://example.com/manual'),
+            manual: configuration.get<string>('manualUrl', 'https://gvhidra.gva.es/es/manual'),
             wiki: configuration.get<string>('wikiUrl', 'https://example.com/wiki'),
             confluence: CONFLUENCE_URL,
             nexus: NEXUS_URL,

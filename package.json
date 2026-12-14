@@ -61,7 +61,7 @@
       "properties": {
         "gvhidra.documentation.manualUrl": {
           "type": "string",
-          "default": "https://example.com/manual",
+          "default": "https://gvhidra.gva.es/es/manual",
           "description": "URL opened by the Manual button."
         },
         "gvhidra.documentation.wikiUrl": {
