@@ -84,6 +84,7 @@ Localiza el ejecutable de Codex incluido en la extensión OpenAI ChatGPT y muest
 | **Instalar am-marketplace** | Registra el marketplace de plugins de Laberit desde `https://gitlab.laberit.com/am/ia/plugins/am-marketplace/codex.git`, utilizando la rama `main`. Si Git necesita autenticación, solicita el usuario y la contraseña o token de GitLab (oculto) y reintenta la instalación. Las credenciales introducidas se utilizan solo durante esa instalación. |
 | **Instalar skills del am-marketplace** | Consulta los plugins disponibles en `am-marketplace`, muestra un selector e instala el elemento elegido mediante Codex. Requiere haber registrado el marketplace. |
 | **Listar skills instaladas** | Muestra las skills que detecta el Codex incluido en OpenAI ChatGPT para el proyecto activo (o la carpeta personal si no hay proyecto), con su descripción, ruta y estado. Incluye las skills de plugins y las deshabilitadas. |
+| **Actualizar am-marketplace** | Ejecuta en la terminal `codex plugin marketplace upgrade` y después `codex plugin marketplace upgrade am-marketplace`, utilizando la ruta completa del Codex incluido en la extensión. El segundo comando se ejecuta aunque falle el primero; la salida y los errores quedan visibles en la terminal. |
 
 ## PHP CS Fixer
 

@@ -4,6 +4,7 @@
 
 ### Features
 
+- Codex: actualización de am-marketplace desde la terminal.
 - Codex: listado de skills instaladas.
 - Git y SVN: último tag visible al escribir uno nuevo.
 - Utils: vaciado de logs PHP.
@@ -11,6 +12,7 @@
 
 ### Solved Issues
 
+- Codex: comando válido al actualizar marketplaces.
 - Codex: selección del ejecutable registrado y de la arquitectura correcta.
 - Estilo Primary en Fix project e Instalar skills del am-marketplace.
 - Documentation: URL del manual actualizada.

@@ -11,7 +11,7 @@ const { promisify } = require('node:util');
 const exec = promisify(childProcess.execFile);
 const marketplaceUrl = 'https://gitlab.laberit.com/am/ia/plugins/am-marketplace/codex.git';
 let answers, prompts, errors, information, warnings, picks, runs, runCommand, renderCount, sandbox;
-let extensionPath, executable, directTimeout;
+let extensionPath, executable, directTimeout, terminals;
 const architecture = process.arch === 'x64' ? 'x86_64' : process.arch === 'arm64' ? 'aarch64' : process.arch;
 const platformDirectory = `${process.platform}-${architecture}`;
 const vscode = {
@@ -29,7 +29,17 @@ const vscode = {
         showErrorMessage: async message => { errors.push(message); },
         showInformationMessage: async message => { information.push(message); },
         showWarningMessage: async message => { warnings.push(message); },
-        showQuickPick: async (items, options) => { picks.push({ items, options }); }
+        showQuickPick: async (items, options) => { picks.push({ items, options }); },
+        createTerminal: options => {
+            const terminal = {
+                options,
+                commands: [],
+                show() { this.shown = true; },
+                sendText(text, addNewLine) { this.commands.push({ text, addNewLine }); }
+            };
+            terminals.push(terminal);
+            return terminal;
+        }
     }
 };
 const execFileMock = (file, args, options, callback) => {
@@ -86,6 +96,7 @@ beforeEach(async t => {
     information = [];
     warnings = [];
     picks = [];
+    terminals = [];
     runs = [];
     renderCount = 0;
     directTimeout = undefined;
@@ -254,6 +265,7 @@ test('renders a secondary skills button using the registered extension binary fo
     const markup = await section().render();
     assert.match(markup, /button--secondary[^>]+data-command="codex.listSkills"/);
     assert.match(markup, /Listar skills instaladas/);
+    assert.match(markup, /<div class="button-column">[\s\S]*data-command="codex.listSkills"[\s\S]*button--secondary[^>]+data-command="codex.upgradeMarketplace"[\s\S]*Actualizar am-marketplace[\s\S]*<\/div>/);
     assert.match(markup, /1\.2\.3/);
     assert.equal(runs[0].executable, executable);
     assert.deepEqual(runs[0].args, ['--version']);
@@ -333,4 +345,40 @@ test('does not use PATH, another architecture or a cached executable when the re
     assert.match(errors[0], /ejecutable de Codex instalado por la extensión/);
     assert.match(await value.render(), /No disponible/);
     assert.deepEqual(picks, []);
+});
+
+test('upgrades all marketplaces then am-marketplace in a visible terminal using the extension binary, even if the global upgrade fails', async () => {
+    // The executable path already contains spaces and an apostrophe: exercise real Bash quoting.
+    await writeFile(executable, `#!/bin/bash
+printf '%s\\n' "$*" >> "\${BASH_SOURCE[0]}.calls"
+if [[ "$1 $2 $3" != "plugin marketplace upgrade" ]]; then exit 64; fi
+if [[ $# -eq 3 ]]; then exit 2; fi
+`);
+    vscode.workspace.workspaceFolders = [{ uri: { fsPath: sandbox } }];
+    assert.equal(await section().handleAction('upgradeMarketplace'), true);
+    assert.equal(terminals.length, 1);
+    assert.equal(terminals[0].shown, true);
+    assert.equal(terminals[0].options.cwd, sandbox);
+    assert.equal(terminals[0].commands.length, 1);
+    assert.equal(terminals[0].commands[0].addNewLine, true);
+    await exec('/bin/bash', ['--noprofile', '--norc', '-c', terminals[0].commands[0].text], {
+        cwd: sandbox, timeout: 10000
+    });
+    assert.equal(await readFile(executable + '.calls', 'utf8'),
+        'plugin marketplace upgrade\nplugin marketplace upgrade am-marketplace\n');
+    assert.deepEqual(runs, []);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(information, []);
+});
+
+test('marketplace upgrade uses the home directory without an open project', async () => {
+    await section().handleAction('upgradeMarketplace');
+    assert.equal(terminals[0].options.cwd, require('node:os').homedir());
+});
+
+test('marketplace upgrade refuses to open a terminal without the extension executable', async () => {
+    await rm(executable);
+    assert.equal(await section().handleAction('upgradeMarketplace'), true);
+    assert.deepEqual(terminals, []);
+    assert.match(errors[0], /ejecutable de Codex instalado por la extensión/);
 });

@@ -81,7 +81,7 @@ export class CodexSection extends WebviewSection {
                     tooltip: 'Consultar y seleccionar un plugin disponible'
                 }
             ),
-            WebviewControls.setButton(
+            `<div class="button-column">${WebviewControls.setButton(
                 `${this.id}.listSkills`,
                 'Listar skills instaladas',
                 {
@@ -89,7 +89,15 @@ export class CodexSection extends WebviewSection {
                     icon: 'book',
                     tooltip: 'Listar las skills del Codex incluido en la extensión de VS Code'
                 }
-            )
+            )}${WebviewControls.setButton(
+                `${this.id}.upgradeMarketplace`,
+                'Actualizar am-marketplace',
+                {
+                    variant: 'secondary',
+                    icon: 'refresh',
+                    tooltip: 'Actualizar am-marketplace en la terminal con el Codex de VS Code'
+                }
+            )}</div>`
         ].join(''), {
             icon: 'sparkles',
             status: this.version ?? 'Instalado',
@@ -114,6 +122,10 @@ export class CodexSection extends WebviewSection {
         }
         if (action === 'listSkills') {
             await this.listSkills();
+            return true;
+        }
+        if (action === 'upgradeMarketplace') {
+            await this.upgradeMarketplace();
             return true;
         }
         return false;
@@ -173,6 +185,30 @@ export class CodexSection extends WebviewSection {
             );
         } catch (error) {
             showCodexError('No se pudieron listar las skills instaladas', error);
+        }
+    }
+
+    /** Envía ambas actualizaciones a la terminal con el ejecutable de Codex de VS Code. */
+    private async upgradeMarketplace(): Promise<void> {
+        const executable = await this.requireExecutable();
+        if (!executable) {
+            return;
+        }
+
+        try {
+            const command = `'${executable.replace(/'/g, `'"'"'`)}'`;
+            const terminal = vscode.window.createTerminal({
+                name: 'GVHidra — Codex',
+                cwd: WorkingDirectoryControl.current()?.fsPath ?? homedir()
+            });
+            terminal.show(true);
+            // Actualiza am-marketplace aunque falle la actualización global de marketplaces.
+            terminal.sendText(
+                `${command} plugin marketplace upgrade; ${command} plugin marketplace upgrade ${MARKETPLACE_NAME}`,
+                true
+            );
+        } catch (error) {
+            showCodexError('No se pudo iniciar la actualización de am-marketplace', error);
         }
     }
 
