@@ -10,6 +10,7 @@
 
 ### Solved Issues
 
+- Estilo Primary en Fix project e Instalar skills del am-marketplace.
 - Documentation: URL del manual actualizada.
 - Documentadas las dependencias de Bash y la compatibilidad con WSL y Linux.
 - SVN: reseteo de credenciales globales visible en la terminal.

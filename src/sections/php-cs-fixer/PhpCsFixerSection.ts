@@ -50,6 +50,7 @@ export class PhpCsFixerSection extends WebviewSection {
                 icon: 'tools'
             }),
             WebviewControls.setButton(`${this.id}.fixProject`, 'Fix project', {
+                variant: 'primary',
                 icon: 'folder'
             }),
             this.createConfigurationButton()

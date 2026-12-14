@@ -74,6 +74,7 @@ export class CodexSection extends WebviewSection {
                 `${this.id}.installMarketplacePlugin`,
                 'Instalar skills del am-marketplace',
                 {
+                    variant: 'primary',
                     icon: 'sparkles',
                     tooltip: 'Consultar y seleccionar un plugin disponible'
                 }
