@@ -43,7 +43,7 @@ const vscode = {
             return answer === useDefault ? options.value : answer;
         },
         createTerminal: options => {
-            const terminal = { options, show() {}, sendText(command) { this.command = command; } };
+            const terminal = { options, show() { this.shown = true; }, sendText(command) { this.command = command; } };
             terminals.push(terminal);
             return terminal;
         }
@@ -341,7 +341,7 @@ test('saved credentials are private, separated per project and reused by update'
     assert.equal(await readFile(otherFile, 'utf8'), 'username=other-user\npassword=other-password\n');
 });
 
-test('credential reset requires confirmation and removes only the isolated authentication folder', async () => {
+test('credential reset requires confirmation and removes only the authentication folder through a visible terminal', async () => {
     const f = await fixture();
     const helper = helperAt(f.local);
     answers = ['demo-user', 'demo-password'];
@@ -351,11 +351,46 @@ test('credential reset requires confirmation and removes only the isolated authe
     await helper.handleAction('resetCredentials');
     assert.equal((await stat(f.credentialsFile)).isFile(), true);
     assert.equal(warnings.at(-1).options.modal, true);
+    assert.equal(terminals.length, 0);
     confirmations = ['Resetear credenciales'];
     await helper.handleAction('resetCredentials');
+    assert.equal(terminals.length, 1);
+    assert.equal(terminals[0].shown, true);
+    assert.equal(terminals[0].options.name, 'GVHidra — SVN');
+    assert.equal(terminals[0].options.cwd.fsPath, testHome);
+    assert.equal((await stat(f.credentialsFile)).isFile(), true);
+    assert.equal(information.length, 0);
+    const { stdout } = await runLastTerminal();
     await assert.rejects(stat(path.join(testHome, '.subversion', 'auth')), { code: 'ENOENT' });
     assert.equal(await readFile(configFile, 'utf8'), 'keep this configuration');
-    assert.ok(information.some(message => message.includes('se han reseteado')));
+    assert.match(stdout, /se han reseteado/);
+
+    // Resetting an empty cache remains successful.
+    confirmations = ['Resetear credenciales'];
+    await helper.handleAction('resetCredentials');
+    assert.match((await runLastTerminal()).stdout, /se han reseteado/);
+});
+
+test('credential reset leaves command errors visible without printing success', async () => {
+    const helper = new SVNHelper(makeContext(), () => {});
+    const authDirectory = path.join(testHome, '.subversion', 'auth');
+    await mkdir(authDirectory, { recursive: true });
+    const credentialsFile = path.join(authDirectory, 'keep-credentials');
+    await writeFile(credentialsFile, 'keep this on failure');
+    confirmations = ['Resetear credenciales'];
+    await helper.handleAction('resetCredentials');
+
+    // Simulate a failing rm independently of the test runner's filesystem permissions.
+    const command = "rm() { printf '%s\\n' 'rm: Permission denied' >&2; return 1; }\n"
+        + terminals.at(-1).command;
+    await assert.rejects(exec('/bin/sh', ['-c', command], { cwd: testHome, timeout: 10000 }), error => {
+        assert.equal(error.code, 1);
+        assert.match(error.stderr, /Permission denied/);
+        assert.equal(error.stdout, '');
+        return true;
+    });
+    assert.equal(await readFile(credentialsFile, 'utf8'), 'keep this on failure');
+    assert.equal(information.length, 0);
 });
 
 test('credentials reject missing, unopened or unidentified project folders', async () => {

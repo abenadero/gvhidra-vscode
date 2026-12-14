@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -594,11 +594,10 @@ export class SVNHelper {
     }
 
     /**
-     * Borra la caché global de autenticación de Subversion tras una confirmación
-     * explícita. Se usa la API de ficheros en vez de una shell para que la ruta
-     * no pueda interpretarse como parte de un comando.
+     * Borra la caché global de autenticación de Subversion desde la terminal
+     * tras una confirmación explícita, con la ruta escapada y los errores visibles.
      *
-     * @returns Promesa que finaliza después de borrar o cancelar la operación.
+     * @returns Promesa que finaliza después de enviar el comando o cancelar la operación.
      */
     private async resetCredentials(): Promise<void> {
         const authDirectory = join(homedir(), '.subversion', 'auth');
@@ -612,11 +611,14 @@ export class SVNHelper {
         }
 
         try {
-            await rm(authDirectory, { recursive: true, force: true });
-            void vscode.window.showInformationMessage('Las credenciales SVN guardadas se han reseteado.');
+            await this.runTerminal(
+                `rm -rf -- ${shellQuote(authDirectory)}`
+                + ` && printf '%s\\n' ${shellQuote('Las credenciales SVN guardadas se han reseteado.')}`,
+                vscode.Uri.file(homedir())
+            );
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            void vscode.window.showErrorMessage(`No se pudieron resetear las credenciales SVN: ${message}`);
+            void vscode.window.showErrorMessage(`No se pudo iniciar el reseteo de credenciales SVN: ${message}`);
         }
     }
 
