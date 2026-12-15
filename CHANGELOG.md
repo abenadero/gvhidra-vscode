@@ -1,14 +1,11 @@
 # Changelog
 
-## 0.0.3
+## 0.0.4
 
 ### Features
 
 - Codex: actualización de am-marketplace desde la terminal.
 - Codex: listado de skills instaladas.
-- Git y SVN: último tag visible al escribir uno nuevo.
-- Utils: vaciado de logs PHP.
-- Utils: botones de logs agrupados y Zone.Identifier al final.
 
 ### Solved Issues
 
@@ -18,6 +15,17 @@
 - Documentation: URL del manual actualizada.
 - Documentadas las dependencias de Bash y la compatibilidad con WSL y Linux.
 - SVN: reseteo de credenciales globales visible en la terminal.
+
+## 0.0.3
+
+### Features
+
+- Git y SVN: último tag visible al escribir uno nuevo.
+- Utils: vaciado de logs PHP.
+- Utils: botones de logs agrupados y Zone.Identifier al final.
+
+### Solved Issues
+
 - Git: credenciales válidas tras redirecciones de URLs con o sin .git.
 - Git y SVN: solicitud de credenciales al descargar proyectos con o sin repositorio activo.
 - PHP CS Fixer: exclusión de wscomun, jasper y custom.
