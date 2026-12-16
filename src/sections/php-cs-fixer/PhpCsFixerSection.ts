@@ -1,8 +1,10 @@
 import { execFile } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import * as vscode from 'vscode';
+import { isExistingFile, selectPhpProjectFile } from '../../common/PhpProjectFiles';
 import { WorkingDirectoryControl } from '../../common/WorkingDirectoryControl';
 import { WebviewControls } from '../../webview/components/WebviewControls';
 import { sectionMarkup, WebviewSection } from '../WebviewSection';
@@ -16,8 +18,8 @@ const execFileAsync = promisify(execFile);
  * La detección prioriza el ejecutable instalado por Composer en el proyecto
  * (vendor/bin/php-cs-fixer), después Composer global y finalmente el comando
  * disponible en PATH.
- * Las acciones de fix solo se renderizan tras localizar una instalación; la
- * creación de la configuración permanece disponible en todo momento.
+ * Las acciones utilizan siempre la configuración del proyecto y las
+ * previsualizaciones muestran el diff sin aplicar la corrección.
  */
 export class PhpCsFixerSection extends WebviewSection {
     public readonly id = 'php-cs-fixer';
@@ -25,36 +27,41 @@ export class PhpCsFixerSection extends WebviewSection {
     private executable?: string;
 
     /**
-     * Comprueba la instalación en cada renderizado. De este modo la vista nunca
-     * ofrece acciones que no puedan ejecutarse en el entorno local.
+     * Comprueba la instalación en cada renderizado para mostrar su disponibilidad.
      *
      * @returns Marcado HTML de la sección según la disponibilidad del ejecutable.
      */
     public async render(): Promise<string> {
         this.executable = await this.findExecutable();
 
-        if (!this.executable) {
-            return sectionMarkup(
-                'PHP CS Fixer',
-                [
-                    '<p class="repository-kind">No se encuentra php-cs-fixer en el entorno local.</p>',
-                    this.createConfigurationButton()
-                ].join(''),
-                { icon: 'tools', status: 'No disponible', statusTone: 'warning' }
-            );
-        }
-
         return sectionMarkup('PHP CS Fixer', [
-            WebviewControls.setButton(`${this.id}.fixSelectedFile`, 'Fix selected file', {
-                variant: 'primary',
-                icon: 'tools'
-            }),
-            WebviewControls.setButton(`${this.id}.fixProject`, 'Fix project', {
-                variant: 'primary',
-                icon: 'folder'
-            }),
+            !this.executable ? '<p class="repository-kind">No se encuentra php-cs-fixer en el entorno local.</p>' : '',
+            `<div class="button-row">${[
+                WebviewControls.setButton(`${this.id}.previewProject`, 'Previsualizar (project)', {
+                    icon: 'folder',
+                    tooltip: 'Mostrar los cambios propuestos para el proyecto con --dry-run --diff'
+                }),
+                WebviewControls.setButton(`${this.id}.fixProject`, 'Fix (project)', {
+                    variant: 'primary',
+                    icon: 'tools'
+                })
+            ].join('')}</div>`,
+            `<div class="button-row">${[
+                WebviewControls.setButton(`${this.id}.previewSelectedFile`, 'Previsualizar (selected file)', {
+                    icon: 'file',
+                    tooltip: 'Mostrar los cambios propuestos para el fichero activo o seleccionado con --dry-run --diff'
+                }),
+                WebviewControls.setButton(`${this.id}.fixSelectedFile`, 'Fix (selected file)', {
+                    variant: 'primary',
+                    icon: 'tools'
+                })
+            ].join('')}</div>`,
             this.createConfigurationButton()
-        ].join(''), { icon: 'tools', status: 'Ready', statusTone: 'success' });
+        ].join(''), {
+            icon: 'tools',
+            status: this.executable ? 'Ready' : 'No disponible',
+            statusTone: this.executable ? 'success' : 'warning'
+        });
     }
 
     /**
@@ -64,19 +71,31 @@ export class PhpCsFixerSection extends WebviewSection {
      * @returns `true` si la acción es conocida; en caso contrario, `false`.
      */
     public async handleAction(action: string): Promise<boolean> {
-        if (action === 'fixSelectedFile') {
-            await this.fixSelectedFile();
-            return true;
+        try {
+            switch (action) {
+                case 'fixSelectedFile':
+                    await this.fixSelectedFile(false);
+                    break;
+                case 'previewSelectedFile':
+                    await this.fixSelectedFile(true);
+                    break;
+                case 'fixProject':
+                    await this.fixProject(false);
+                    break;
+                case 'previewProject':
+                    await this.fixProject(true);
+                    break;
+                case 'createConfiguration':
+                    await this.createConfiguration();
+                    break;
+                default:
+                    return false;
+            }
+        } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            void vscode.window.showErrorMessage(`No se pudo completar la acción de PHP CS Fixer: ${detail}`);
         }
-        if (action === 'fixProject') {
-            await this.fixProject();
-            return true;
-        }
-        if (action === 'createConfiguration') {
-            await this.createConfiguration();
-            return true;
-        }
-        return false;
+        return true;
     }
 
     /**
@@ -93,21 +112,15 @@ export class PhpCsFixerSection extends WebviewSection {
     }
 
     /**
-     * Corrige únicamente el documento activo. Los documentos que no sean PHP,
-     * no estén en disco o estén fuera del proyecto se ignoran deliberadamente.
+     * Previsualiza o corrige el fichero PHP activo, o permite seleccionarlo del proyecto.
      *
+     * @param dryRun Indica si solo se debe mostrar el diff.
      * @returns Promesa que finaliza después de lanzar la tarea o descartar el documento.
      */
-    private async fixSelectedFile(): Promise<void> {
-        const editor = vscode.window.activeTextEditor;
+    private async fixSelectedFile(dryRun: boolean): Promise<void> {
         const root = WorkingDirectoryControl.current();
-        if (
-            !editor
-            || !root
-            || editor.document.languageId !== 'php'
-            || editor.document.uri.scheme !== 'file'
-            || !isInside(editor.document.uri, root)
-        ) {
+        if (!root) {
+            void vscode.window.showWarningMessage('Abre una carpeta de proyecto antes de ejecutar PHP CS Fixer.');
             return;
         }
 
@@ -116,13 +129,19 @@ export class PhpCsFixerSection extends WebviewSection {
             return;
         }
 
-        if (editor.document.isDirty && !await editor.document.save()) {
+        const file = await selectPhpProjectFile(root, 'PHP CS Fixer', true);
+        if (!file) {
+            return;
+        }
+        const document = vscode.workspace.textDocuments.find(candidate =>
+            candidate.uri.scheme === 'file' && candidate.uri.fsPath === file.fsPath);
+        if (document?.isDirty && !await document.save()) {
             return;
         }
 
         await this.runFixer(
-            this.buildFixArguments(configuration, editor.document.uri.fsPath),
-            'Fix selected PHP file',
+            this.buildFixArguments(configuration, file.fsPath, dryRun),
+            `${dryRun ? 'Previsualizar' : 'Fix'} (selected file)`,
             root
         );
     }
@@ -131,11 +150,13 @@ export class PhpCsFixerSection extends WebviewSection {
      * Ejecuta PHP CS Fixer sobre la raíz completa. El propio fixer recorre los
      * directorios y procesa ficheros PHP, respetando las reglas del proyecto.
      *
+     * @param dryRun Indica si solo se debe mostrar el diff.
      * @returns Promesa que finaliza después de lanzar la tarea o cancelar la operación.
      */
-    private async fixProject(): Promise<void> {
+    private async fixProject(dryRun: boolean): Promise<void> {
         const root = WorkingDirectoryControl.current();
         if (!root) {
+            void vscode.window.showWarningMessage('Abre una carpeta de proyecto antes de ejecutar PHP CS Fixer.');
             return;
         }
         const configuration = await this.requireProjectConfiguration(root);
@@ -146,8 +167,8 @@ export class PhpCsFixerSection extends WebviewSection {
             return;
         }
         await this.runFixer(
-            this.buildFixArguments(configuration),
-            'Fix PHP project',
+            this.buildFixArguments(configuration, undefined, dryRun),
+            `${dryRun ? 'Previsualizar' : 'Fix'} (project)`,
             root
         );
     }
@@ -159,10 +180,14 @@ export class PhpCsFixerSection extends WebviewSection {
      *
      * @param configuration URI del fichero de configuración del proyecto.
      * @param path Fichero que debe procesar PHP CS Fixer, si se limita la ejecución.
+     * @param dryRun Indica si se añaden --dry-run y --diff.
      * @returns Argumentos listos para pasarlos al ejecutable.
      */
-    private buildFixArguments(configuration: vscode.Uri, path?: string): string[] {
+    private buildFixArguments(configuration: vscode.Uri, path?: string, dryRun = false): string[] {
         const args = ['fix', `--config=${configuration.fsPath}`, '--no-interaction'];
+        if (dryRun) {
+            args.push('--dry-run', '--diff');
+        }
         return path === undefined ? args : [...args, '--path-mode=intersection', '--', path];
     }
 
@@ -174,7 +199,7 @@ export class PhpCsFixerSection extends WebviewSection {
      */
     private async requireProjectConfiguration(root: vscode.Uri): Promise<vscode.Uri | undefined> {
         const configuration = vscode.Uri.joinPath(root, '.php-cs-fixer.php');
-        if (await exists(configuration)) {
+        if (await isExistingFile(configuration.fsPath)) {
             return configuration;
         }
 
@@ -198,18 +223,21 @@ export class PhpCsFixerSection extends WebviewSection {
         }
 
         const configuration = vscode.Uri.joinPath(root, '.php-cs-fixer.php');
-        if (await exists(configuration)) {
-            void vscode.window.showWarningMessage(`El fichero ya existe: ${configuration.fsPath}`);
-            return;
+        try {
+            await writeFile(configuration.fsPath, PHP_CS_FIXER_CONFIGURATION, { encoding: 'utf8', flag: 'wx' });
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+                void vscode.window.showWarningMessage(`El fichero ya existe: ${configuration.fsPath}`);
+                return;
+            }
+            throw error;
         }
-
-        await vscode.workspace.fs.writeFile(configuration, Buffer.from(PHP_CS_FIXER_CONFIGURATION, 'utf8'));
         void vscode.window.showInformationMessage(`Configuración de PHP CS Fixer creada en ${configuration.fsPath}.`);
     }
 
     /**
      * Ejecuta mediante una tarea de VS Code para que argumentos y rutas sean
-     * gestionados por el shell configurado y el progreso sea visible.
+     * gestionados como argumentos de proceso y el progreso sea visible.
      *
      * @param args Argumentos que se pasarán al ejecutable.
      * @param taskName Nombre visible de la tarea.
@@ -219,6 +247,7 @@ export class PhpCsFixerSection extends WebviewSection {
     private async runFixer(args: string[], taskName: string, root: vscode.Uri): Promise<void> {
         const executable = await this.findExecutable(root);
         if (!executable) {
+            void vscode.window.showErrorMessage('No se encuentra PHP CS Fixer. Instálalo en el proyecto, en Composer global o en PATH.');
             return;
         }
 
@@ -229,7 +258,7 @@ export class PhpCsFixerSection extends WebviewSection {
             taskScope,
             taskName,
             'GVHidra',
-            new vscode.ShellExecution(executable, args, { cwd: root.fsPath })
+            new vscode.ProcessExecution(executable, args, { cwd: root.fsPath })
         );
         task.presentationOptions = {
             reveal: vscode.TaskRevealKind.Always,
@@ -331,17 +360,4 @@ async function exists(uri: vscode.Uri): Promise<boolean> {
     } catch {
         return false;
     }
-}
-
-/**
- * Determina si un fichero está contenido en una carpeta o coincide con ella.
- *
- * @param file URI del recurso que se desea comprobar.
- * @param folder URI de la carpeta límite.
- * @returns `true` si el recurso pertenece a la carpeta.
- */
-function isInside(file: vscode.Uri, folder: vscode.Uri): boolean {
-    const separator = folder.fsPath.includes('\\') ? '\\' : '/';
-    const folderPath = folder.fsPath.endsWith(separator) ? folder.fsPath : `${folder.fsPath}${separator}`;
-    return file.fsPath === folder.fsPath || file.fsPath.startsWith(folderPath);
 }

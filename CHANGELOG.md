@@ -4,6 +4,7 @@
 
 ### Features
 
+- PHP CS Fixer: previsualización por proyecto y fichero con selector.
 - Rector: refactorización del proyecto y creación de rector.php.
 - Rector: detección de extensión y previsualización o refactorización por proyecto y fichero.
 - SVN: borrado de tags desde URL.
@@ -12,6 +13,8 @@
 
 ### Solved Issues
 
+- PHP CS Fixer: configuración desde la raíz del proyecto.
+- PHP CS Fixer: plantilla actualizada y exclusiones compartidas con Rector.
 - Rector: exclusión de doc, bbdd y ficheros ocultos.
 - Rector: etiqueta Previsualizar y exclusión de rutas ocultas e ignoradas en el selector.
 - SVN: etiqueta de borrado y distribución de botones corregidas.

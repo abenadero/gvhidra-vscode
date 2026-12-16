@@ -1,3 +1,5 @@
+import { PHP_PROJECT_EXCLUDED_DIRECTORIES, PHP_PROJECT_EXCLUDED_FILE_PATTERNS } from '../../common/PhpProjectExclusions';
+
 /** Contenido inicial de .php-cs-fixer.php creado desde la vista de GVHidra. */
 export const PHP_CS_FIXER_CONFIGURATION = String.raw`<?php
 
@@ -8,16 +10,12 @@ $finder = PhpCsFixer\Finder::create()
         __DIR__,
     ])
     ->exclude([
-        'igep',
-        'templates_c',
-        'wscomun',
-        'jasper',
-        'custom',
-        'vendor',
-        'node_modules',
-        '.git',
+${PHP_PROJECT_EXCLUDED_DIRECTORIES.map(directory => `        '${directory}',`).join('\n')}
     ])
     ->name('*.php')
+    ->notName([
+${PHP_PROJECT_EXCLUDED_FILE_PATTERNS.map(pattern => `        '${pattern}',`).join('\n')}
+    ])
     ->ignoreDotFiles(true)
     ->ignoreVCS(true);
 

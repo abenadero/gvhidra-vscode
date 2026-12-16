@@ -1,20 +1,4 @@
-/** Exclusiones de rutas compartidas por rector.php y el selector de ficheros. */
-export const RECTOR_EXCLUDED_PATHS = [
-    '*/igep/*',
-    '*/templates_c/*',
-    '*/wscomun/*',
-    '*/jasper/*',
-    '*/custom/*',
-    '*/doc/*',
-    '*/bbdd/*',
-    '*/vendor/*',
-    '*/node_modules/*',
-    '*/.git/*',
-    '*/.svn/*',
-    '*/.hg/*',
-    '*/.*',
-    '*/gvHidraConfig*.xml'
-] as const;
+import { PHP_PROJECT_EXCLUDED_PATHS } from '../../common/PhpProjectExclusions';
 
 /** Contenido inicial de rector.php creado desde la vista de GVHidra. */
 export const RECTOR_CONFIGURATION = String.raw`<?php
@@ -555,7 +539,7 @@ return RectorConfig::configure()
         __DIR__ . '/fuentes',
     ])
     ->withSkip([
-${RECTOR_EXCLUDED_PATHS.map(pattern => `        '${pattern}',`).join('\n')}
+${PHP_PROJECT_EXCLUDED_PATHS.map(pattern => `        '${pattern}',`).join('\n')}
         AbsolutizeRequireAndIncludePathRector::class,
         // Rector 2.3.9 puede eliminar efectos laterales de condiciones como ++$count == 1.
         RemoveAlwaysTrueIfConditionRector::class,

@@ -1,19 +1,13 @@
 import { constants } from 'node:fs';
 import { access, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join, relative, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import * as vscode from 'vscode';
+import { isExistingFile, selectPhpProjectFile } from '../../common/PhpProjectFiles';
 import { WorkingDirectoryControl } from '../../common/WorkingDirectoryControl';
 import { WebviewControls } from '../../webview/components/WebviewControls';
 import { sectionMarkup, WebviewSection } from '../WebviewSection';
-import { RECTOR_CONFIGURATION, RECTOR_EXCLUDED_PATHS } from './RectorConfiguration';
-
-const SELECTOR_EXCLUDE_GLOB = `{**/.*/**,${RECTOR_EXCLUDED_PATHS
-    .map(pattern => pattern.replace(/^\*\//, '**/').replace(/\/\*$/, '/**'))
-    .join(',')}}`;
-const EXCLUDED_PATH_PATTERNS = RECTOR_EXCLUDED_PATHS.map(pattern => new RegExp(
-    '^' + pattern.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$'
-));
+import { RECTOR_CONFIGURATION } from './RectorConfiguration';
 
 /** Refactoriza el proyecto con Rector y su configuración explícita en la raíz. */
 export class RectorSection extends WebviewSection {
@@ -126,7 +120,7 @@ export class RectorSection extends WebviewSection {
 
         try {
             const configuration = vscode.Uri.joinPath(root, 'rector.php');
-            if (!await isFile(configuration.fsPath)) {
+            if (!await isExistingFile(configuration.fsPath)) {
                 void vscode.window.showWarningMessage(
                     `No existe el fichero ${configuration.fsPath}. `
                     + 'Puedes crearlo con el botón "Crear fichero configuración" de la sección Rector.'
@@ -144,7 +138,7 @@ export class RectorSection extends WebviewSection {
             }
             let file: vscode.Uri | undefined;
             if (scope === 'selectedFile') {
-                file = await this.selectFile(root);
+                file = await selectPhpProjectFile(root, 'Rector');
                 if (!file) {
                     return;
                 }
@@ -185,36 +179,6 @@ export class RectorSection extends WebviewSection {
             void vscode.window.showErrorMessage(`No se pudo ejecutar Rector en ${root.fsPath}: ${errorMessage(error)}`);
         }
     }
-
-    /** Usa el fichero activo o permite elegir omitiendo carpetas ocultas y rutas excluidas. */
-    private async selectFile(root: vscode.Uri): Promise<vscode.Uri | undefined> {
-        const activeFile = vscode.window.activeTextEditor?.document.uri;
-        if (activeFile?.scheme === 'file' && isInside(activeFile, root) && await isFile(activeFile.fsPath)) {
-            return activeFile;
-        }
-
-        const files = await vscode.workspace.findFiles(new vscode.RelativePattern(root, '**/*'), SELECTOR_EXCLUDE_GLOB);
-        const items = files
-            .filter(file => isSelectableFile(file, root))
-            .map(file => ({ label: relative(root.fsPath, file.fsPath), uri: file }))
-            .sort((left, right) => left.label.localeCompare(right.label));
-        if (items.length === 0) {
-            void vscode.window.showWarningMessage('No se han encontrado ficheros en el proyecto para seleccionar.');
-            return undefined;
-        }
-        const selection = await vscode.window.showQuickPick(items, {
-            title: 'Rector: seleccionar fichero',
-            placeHolder: 'Selecciona un fichero del proyecto'
-        });
-        if (!selection) {
-            return undefined;
-        }
-        if (!await isFile(selection.uri.fsPath)) {
-            void vscode.window.showWarningMessage(`El fichero ya no existe: ${selection.uri.fsPath}`);
-            return undefined;
-        }
-        return selection.uri;
-    }
 }
 
 /** Busca Rector en el proyecto, Composer global y PATH, por ese orden. */
@@ -246,33 +210,6 @@ async function findExecutable(root?: vscode.Uri): Promise<string | undefined> {
         }
     }
     return undefined;
-}
-
-/** Distingue un fichero ausente de un error al consultar el sistema de ficheros. */
-async function isFile(path: string): Promise<boolean> {
-    try {
-        return (await stat(path)).isFile();
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-            return false;
-        }
-        throw error;
-    }
-}
-
-function isInside(file: vscode.Uri, root: vscode.Uri): boolean {
-    const path = relative(root.fsPath, file.fsPath);
-    return path !== '' && path !== '..' && !path.startsWith('../') && !isAbsolute(path);
-}
-
-/** Filtra también los resultados para conservar las exclusiones con cualquier proveedor de búsqueda. */
-function isSelectableFile(file: vscode.Uri, root: vscode.Uri): boolean {
-    if (file.scheme !== 'file' || !isInside(file, root)) {
-        return false;
-    }
-    const directories = relative(root.fsPath, file.fsPath).split('/').slice(0, -1);
-    return !directories.some(directory => directory.startsWith('.'))
-        && !EXCLUDED_PATH_PATTERNS.some(pattern => pattern.test(file.fsPath));
 }
 
 function errorMessage(error: unknown): string {

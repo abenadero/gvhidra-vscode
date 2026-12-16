@@ -96,15 +96,19 @@ Permite generar la configuración de estilo y ejecutar PHP CS Fixer sobre el pro
 
 | Elemento | Funcionalidad |
 | --- | --- |
-| **Fix selected file** | Guarda y corrige el fichero PHP del editor activo, siempre que esté en disco y pertenezca al directorio de trabajo. |
-| **Fix project** | Guarda los documentos abiertos y ejecuta la corrección sobre el proyecto completo, respetando su configuración. |
+| **Previsualizar (project)** | Guarda los documentos abiertos y muestra los cambios propuestos para las rutas del Finder mediante `--dry-run --diff`. |
+| **Fix (project)** | Guarda los documentos abiertos y aplica la corrección a las rutas del Finder de la configuración. |
+| **Previsualizar (selected file)** | Guarda el fichero PHP activo si tiene cambios y muestra sus cambios propuestos mediante `--dry-run --diff`; si no hay uno activo del proyecto, permite elegirlo de un listado. |
+| **Fix (selected file)** | Guarda y corrige únicamente el fichero PHP activo del proyecto o el elegido en el listado. |
 | **Crear fichero configuración** | Crea `.php-cs-fixer.php` en el directorio de trabajo si todavía no existe. |
 
-Las acciones de corrección requieren `.php-cs-fixer.php` y muestran la salida en una terminal de tareas. La configuración inicial parte de PSR-12, añade reglas de formato y excluye los directorios `igep`, `templates_c`, `wscomun`, `jasper`, `custom`, `vendor`, `node_modules` y `.git`, a cualquier profundidad. Ambas acciones respetan estas exclusiones, incluso al seleccionar un fichero dentro de esas carpetas.
+Los botones de previsualización se sitúan a la izquierda de los de corrección. El selector lista ficheros PHP ordenados por su ruta relativa y comparte las exclusiones de Rector: omite carpetas y ficheros ocultos, `igep`, `templates_c`, `wscomun`, `jasper`, `custom`, `doc`, `bbdd`, `vendor`, `node_modules`, `.git`, `.svn`, `.hg` y `gvHidraConfig*.xml`, a cualquier profundidad. Cancelar el selector cancela la acción.
 
-Si ya tienes `.php-cs-fixer.php`, incorpora las carpetas que falten a su lista `->exclude([...])`; la extensión conserva las configuraciones existentes.
+Las cuatro acciones requieren `.php-cs-fixer.php` en la raíz y muestran la salida en una terminal de tareas. Las previsualizaciones utilizan `--dry-run --diff` para mostrar las diferencias sin aplicar la corrección al código, como indica la [documentación de PHP CS Fixer](https://cs.symfony.com/doc/usage.html). Las acciones de fichero usan `--path-mode=intersection` para respetar el Finder y sus exclusiones, incluso si el fichero activo está en una carpeta excluida.
 
-**Fix project** usa el Finder de la configuración, incluidas sus exclusiones. La plantilla permite hasta 15 minutos por lote de trabajo paralelo; la ejecución completa puede durar más.
+La plantilla actualizada parte de PSR-12, conserva las reglas de formato proporcionadas y utiliza siempre la raíz del proyecto (`__DIR__`) como directorio del Finder. Incluye las exclusiones compartidas con Rector mediante `exclude`, `notName`, `ignoreDotFiles` e `ignoreVCS`. Permite hasta 15 minutos por lote de trabajo paralelo; la ejecución completa puede durar más.
+
+La extensión conserva las configuraciones existentes. Si ya tienes `.php-cs-fixer.php`, añade `doc`, `bbdd`, `.svn` y `.hg` a `->exclude([...])`, mantén `->ignoreDotFiles(true)` y añade `->notName('gvHidraConfig*.xml')`. Para procesar el proyecto desde su raíz, utiliza `__DIR__` en `->in([...])`.
 
 Si ya tienes `.php-cs-fixer.php`, añade esta llamada después de `return (new PhpCsFixer\Config())` para ampliar el límite de los procesos paralelos:
 
@@ -202,7 +206,7 @@ Las direcciones de **Manual** y **Wiki** se pueden ajustar en la configuración 
 
 Las novedades y correcciones de la versión `0.0.4` están recogidas en [CHANGELOG.md](CHANGELOG.md).
 
-Para compilar y empaquetar la extensión se necesita Node.js 22 o posterior y npm. Las pruebas de control de versiones utilizan `git`, `svn` y `svnadmin`.
+Para compilar y empaquetar la extensión se necesita Node.js 22 o posterior y npm. Las pruebas de control de versiones utilizan `git`, `svn` y `svnadmin`. Para incluir la prueba de integración con PHP CS Fixer real, define `GVHIDRA_TEST_PHP_CS_FIXER` con la ruta absoluta de su ejecutable al lanzar `npm test`.
 
 ```bash
 npm ci
