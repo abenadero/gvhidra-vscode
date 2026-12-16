@@ -4,6 +4,7 @@ import { CodexSection } from '../sections/codex/CodexSection';
 import { DocumentationSection } from '../sections/documentation/DocumentationSection';
 import { DockerContainerSection } from '../sections/docker-container/DockerContainerSection';
 import { PhpCsFixerSection } from '../sections/php-cs-fixer/PhpCsFixerSection';
+import { RectorSection } from '../sections/rector/RectorSection';
 import { UtilsSection } from '../sections/utils/UtilsSection';
 import { VersionControlSection } from '../sections/version-control/VersionControlSection';
 import { WebviewMessage, WebviewSection } from '../sections/WebviewSection';
@@ -26,6 +27,7 @@ export class GvhidraWebviewProvider implements vscode.WebviewViewProvider {
             new VersionControlSection(context, () => this.render()),
             new CodexSection(() => this.render()),
             new PhpCsFixerSection(),
+            new RectorSection(),
             new XDebug3Section(),
             new DockerContainerSection(),
             new UtilsSection(),
@@ -143,7 +145,7 @@ function getHtml(commonControls: string, sections: string, nonce: string): strin
         .section-header:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
         .section-heading, .section-meta { display: flex; align-items: center; min-width: 0; }
         .section-heading { gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: .55px; text-transform: uppercase; }
-        .section-meta { gap: 7px; }
+        .section-meta { gap: 7px; flex-wrap: wrap; justify-content: flex-end; }
         .icon { display: block; flex: 0 0 auto; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
         .section-icon { color: var(--vscode-focusBorder); }
         .section-status { overflow: hidden; max-width: 110px; padding: 2px 6px; border: 1px solid transparent; border-radius: 999px; font-size: 10px; font-weight: 600; letter-spacing: 0; line-height: 1.35; text-overflow: ellipsis; text-transform: none; white-space: nowrap; }

@@ -21,10 +21,17 @@ export abstract class WebviewSection {
     public abstract handleAction(action: string, value?: string): Promise<boolean>;
 }
 
+export interface WebviewSectionStatus {
+    label: string;
+    tone?: 'neutral' | 'success' | 'warning';
+    tooltip?: string;
+}
+
 export interface WebviewSectionOptions {
     icon?: WebviewIconName;
     status?: string;
     statusTone?: 'neutral' | 'success' | 'warning';
+    statuses?: WebviewSectionStatus[];
     initiallyOpen?: boolean;
 }
 
@@ -43,9 +50,13 @@ export function sectionMarkup(
 ): string {
     const sectionId = title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const icon = renderWebviewIcon(options.icon ?? 'tools', 'section-icon');
-    const status = options.status
-        ? `<span class="section-status section-status--${options.statusTone ?? 'neutral'}">${escapeHtml(options.status)}</span>`
-        : '';
+    const statuses = options.statuses ?? (options.status
+        ? [{ label: options.status, tone: options.statusTone }]
+        : []);
+    const status = statuses.map(item => {
+        const tooltip = item.tooltip ? ` title="${escapeHtml(item.tooltip)}"` : '';
+        return `<span class="section-status section-status--${item.tone ?? 'neutral'}"${tooltip}>${escapeHtml(item.label)}</span>`;
+    }).join('');
     const open = options.initiallyOpen === false ? '' : ' open';
 
     return `

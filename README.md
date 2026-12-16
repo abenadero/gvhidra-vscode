@@ -2,7 +2,7 @@
 
 GVHidra for VSCode es una extensión de Visual Studio Code ideada para apoyar los desarrollos **gvHidra en entornos de la Generalitat Valenciana (GVA)**. Se asume que se utiliza el entorno **gvhidradev dentro de WSL**, con el proyecto abierto en una ventana de VS Code conectada a esa distribución.
 
-La extensión reúne en un panel herramientas de control de versiones, integración con Codex, corrección de código PHP, configuración de Xdebug 3, control de contenedores Docker, utilidades y accesos a documentación y servicios del entorno.
+La extensión reúne en un panel herramientas de control de versiones, integración con Codex, corrección y refactorización de código PHP, configuración de Xdebug 3, control de contenedores Docker, utilidades y accesos a documentación y servicios del entorno.
 
 ## Entorno de trabajo
 
@@ -13,6 +13,7 @@ El proyecto está enfocado al uso de WSL y es compatible con Linux. El uso nativ
 - Entorno gvhidradev, con los proyectos bajo `~/gvhidra/gvhidradev/htdocs/`.
 - Git o Subversion disponibles en el entorno Linux, según el repositorio del proyecto.
 - Para corregir código: PHP y PHP CS Fixer disponibles en el entorno de ejecución de la extensión.
+- Para refactorizar código: PHP y Rector compatibles con la configuración del proyecto, disponibles en ese mismo entorno Linux. No requiere instalar una extensión de Rector en VS Code.
 - Para depurar: Xdebug 3 configurado en el servidor PHP y un adaptador de depuración PHP instalado en VS Code.
 - Para gestionar los contenedores: Docker con el comando `docker compose` disponible en el entorno Linux y acceso al servicio de Docker.
 - Para la sección Codex: la extensión OpenAI ChatGPT (`openai.chatgpt`) con su ejecutable de Codex accesible, y acceso al repositorio de plugins de Laberit.
@@ -112,6 +113,26 @@ Si ya tienes `.php-cs-fixer.php`, añade esta llamada después de `return (new P
 ```
 
 Si el procesamiento paralelo sigue fallando, puedes ejecutar PHP CS Fixer con `--sequential` desde la terminal. Procesará los ficheros uno a uno, sin el límite por lote de los procesos paralelos, aunque puede tardar más.
+
+## Rector
+
+Permite refactorizar el proyecto ejecutando Rector directamente. Busca el ejecutable primero en `vendor/bin/rector`, después en las ubicaciones de Composer global (`COMPOSER_HOME`, `$XDG_CONFIG_HOME/composer`, `~/.config/composer` y `~/.composer`) y finalmente en `PATH`. Si no lo encuentra, muestra **No disponible** y permite crear la configuración.
+
+La cabecera muestra **Ready** cuando encuentra el ejecutable, con su ruta al situar el cursor sobre el indicador. Otro indicador muestra **Ext. instalada** o **Sin extensión** según detecte `vix.rector-vscode`, con su versión en la ayuda. La extensión de Rector es opcional para estas acciones.
+
+| Elemento | Funcionalidad |
+| --- | --- |
+| **Previsualizar (project)** | Guarda los documentos abiertos y muestra los cambios propuestos para las rutas configuradas en `rector.php` mediante `--dry-run`. |
+| **Refactorizar (project)** | Guarda los documentos abiertos y ejecuta la refactorización de las rutas configuradas en `rector.php`. |
+| **Previsualizar (selected file)** | Guarda el fichero activo si tiene cambios y muestra sus cambios propuestos mediante `--dry-run`. Si no hay un fichero activo del proyecto, permite seleccionarlo de un listado. |
+| **Refactorizar (selected file)** | Guarda y refactoriza únicamente el fichero activo del proyecto o el elegido en el listado. |
+| **Crear fichero configuración** | Crea `rector.php` en la raíz del directorio de trabajo si todavía no existe, conservando cualquier configuración existente. |
+
+Los botones de previsualización se sitúan a la izquierda de los de refactorización. El listado de selección muestra los ficheros ordenados por su ruta relativa. Omite las carpetas y ficheros ocultos y las rutas excluidas por la plantilla de `rector.php`: `igep`, `templates_c`, `wscomun`, `jasper`, `custom`, `doc`, `bbdd`, `vendor`, `node_modules`, `.git`, `.svn`, `.hg` y los ficheros `gvHidraConfig*.xml`, a cualquier profundidad. Cancelar el selector cancela la acción.
+
+Todas las ejecuciones requieren `rector.php` en la raíz del proyecto y utilizan siempre ese fichero de forma explícita con `rector process --config <raíz-del-proyecto>/rector.php`. La salida se muestra en una terminal de tareas de VS Code. Las previsualizaciones añaden `--dry-run` para mostrar el diff sin aplicar la refactorización, como indica la [documentación de Rector](https://getrector.com/documentation/cli-options). En las acciones de proyecto, las rutas se leen de la configuración; en las de fichero, se pasa únicamente la ruta elegida. Las exclusiones se mantienen en la configuración.
+
+La plantilla inicial utiliza PHP 8.4, procesa `fuentes` y excluye `igep`, `templates_c`, `wscomun`, `jasper`, `custom`, `doc`, `bbdd`, `vendor`, `node_modules`, `.git`, `.svn`, `.hg`, `gvHidraConfig*.xml` y los ficheros cuyo nombre empieza por punto, a cualquier profundidad. Incluye los conjuntos de código muerto, calidad y estilo, además de reglas para variables locales, switches y excepciones.
 
 ## XDebug3
 
