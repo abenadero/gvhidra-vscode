@@ -122,7 +122,7 @@ Si el procesamiento paralelo sigue fallando, puedes ejecutar PHP CS Fixer con `-
 
 Permite refactorizar el proyecto ejecutando Rector directamente. Busca el ejecutable primero en `vendor/bin/rector`, después en las ubicaciones de Composer global (`COMPOSER_HOME`, `$XDG_CONFIG_HOME/composer`, `~/.config/composer` y `~/.composer`) y finalmente en `PATH`. Si no lo encuentra, muestra **No disponible** y permite crear la configuración.
 
-La cabecera muestra **Ready** cuando encuentra el ejecutable, con su ruta al situar el cursor sobre el indicador. Otro indicador muestra **Ext. instalada** o **Sin extensión** según detecte `vix.rector-vscode`, con su versión en la ayuda. La extensión de Rector es opcional para estas acciones.
+La cabecera muestra **Ready** cuando encuentra el ejecutable, con su ruta al situar el cursor sobre el indicador.
 
 | Elemento | Funcionalidad |
 | --- | --- |

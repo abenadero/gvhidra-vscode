@@ -12,7 +12,7 @@ const exec = promisify(execFile);
 const taskHost = createTaskHost(execution => exec(execution.process, execution.args, execution.options));
 const uri = fsPath => ({ fsPath, scheme: 'file' });
 let sandbox, project, testHome, warnings, errors, information, saveResult, saveCalls;
-let installedExtension, picks, pickAnswer, searchCalls, beforePick, fileSaveCalls, fileSaveResult;
+let picks, pickAnswer, searchCalls, beforePick, fileSaveCalls, fileSaveResult;
 const vscode = {
     ...taskHost.api,
     TaskPanelKind: { Dedicated: 2 },
@@ -22,12 +22,6 @@ const vscode = {
     },
     RelativePattern: class {
         constructor(baseUri, pattern) { Object.assign(this, { baseUri, pattern }); }
-    },
-    extensions: {
-        getExtension: id => {
-            assert.equal(id, 'vix.rector-vscode');
-            return installedExtension;
-        }
     },
     workspace: {
         getWorkspaceFolder: resource => vscode.workspace.workspaceFolders?.find(folder =>
@@ -94,7 +88,6 @@ beforeEach(async t => {
     saveCalls = 0;
     fileSaveCalls = 0;
     fileSaveResult = true;
-    installedExtension = undefined;
     picks = [];
     pickAnswer = undefined;
     searchCalls = [];
@@ -157,7 +150,7 @@ async function setActiveFile(relativePath, isDirty = false) {
     return file;
 }
 
-test('shows two preview/refactor rows and the configuration button, with independent executable and extension states', async () => {
+test('shows two preview/refactor rows and the configuration button, with only the executable status', async () => {
     const section = new RectorSection();
     let html = await section.render();
     assert.match(html, /section-rector/);
@@ -168,22 +161,15 @@ test('shows two preview/refactor rows and the configuration button, with indepen
     assert.match(rows[1][1], /button--secondary[^>]+data-command="rector.previewSelectedFile"[^>]*>.*Previsualizar \(selected file\).*button--primary[^>]+data-command="rector.refactorSelectedFile"[^>]*>.*Refactorizar \(selected file\)/);
     assert.match(html, /button--secondary[^>]+data-command="rector.createConfiguration"[^>]*>.*Crear fichero configuración/);
     assert.match(html, /No disponible/);
-    assert.match(html, /Sin extensión/);
-    installedExtension = { packageJSON: { version: '1.0.0' } };
-    html = await section.render();
-    assert.match(html, /No disponible/);
-    assert.match(html, /Ext\. instalada/);
-    assert.match(html, /vix\.rector-vscode instalada \(1\.0\.0\)/);
+    assert.doesNotMatch(html, /Ext\. instalada|Sin extensión|vix\.rector-vscode/);
+    assert.equal((html.match(/class="section-status /g) ?? []).length, 1);
     await installRector();
     html = await section.render();
     assert.match(html, />Ready</);
     assert.doesNotMatch(html, /No disponible/);
-    assert.match(html, /Ext\. instalada/);
     assert.match(html, /Ejecutable de Rector:.*project&#39;s/);
-    installedExtension = undefined;
-    html = await section.render();
-    assert.match(html, />Ready</);
-    assert.match(html, /Sin extensión/);
+    assert.doesNotMatch(html, /Ext\. instalada|Sin extensión|vix\.rector-vscode/);
+    assert.equal((html.match(/class="section-status /g) ?? []).length, 1);
     assert.equal(await section.handleAction('unknown'), false);
 });
 

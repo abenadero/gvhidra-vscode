@@ -6,13 +6,14 @@
 
 - PHP CS Fixer: previsualización por proyecto y fichero con selector.
 - Rector: refactorización del proyecto y creación de rector.php.
-- Rector: detección de extensión y previsualización o refactorización por proyecto y fichero.
+- Rector: previsualización y refactorización por proyecto y fichero.
 - SVN: borrado de tags desde URL.
 - Codex: actualización de am-marketplace desde la terminal.
 - Codex: listado de skills instaladas.
 
 ### Solved Issues
 
+- Rector: retirada la etiqueta de extensión en la cabecera.
 - PHP CS Fixer: configuración desde la raíz del proyecto.
 - PHP CS Fixer: plantilla actualizada y exclusiones compartidas con Rector.
 - Rector: exclusión de doc, bbdd y ficheros ocultos.

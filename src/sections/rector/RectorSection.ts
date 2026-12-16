@@ -16,7 +16,6 @@ export class RectorSection extends WebviewSection {
     /** @returns Panel con las acciones de refactorización y creación de rector.php. */
     public async render(): Promise<string> {
         const executable = await findExecutable(WorkingDirectoryControl.current());
-        const extension = vscode.extensions.getExtension('vix.rector-vscode');
         return sectionMarkup('Rector', [
             !executable ? '<p class="repository-kind">No se encuentra Rector en el entorno local.</p>' : '',
             `<div class="button-row">${[
@@ -49,13 +48,6 @@ export class RectorSection extends WebviewSection {
                     label: executable ? 'Ready' : 'No disponible',
                     tone: executable ? 'success' : 'warning',
                     tooltip: executable ? `Ejecutable de Rector: ${executable}` : 'No se encuentra el ejecutable de Rector'
-                },
-                {
-                    label: extension ? 'Ext. instalada' : 'Sin extensión',
-                    tone: extension ? 'success' : 'neutral',
-                    tooltip: extension
-                        ? `Extensión vix.rector-vscode instalada (${extension.packageJSON.version})`
-                        : 'La extensión vix.rector-vscode es opcional; Rector se ejecuta directamente'
                 }
             ]
         });
