@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.4
+## 0.0.5
 
 ### Features
 
@@ -8,8 +8,6 @@
 - Rector: refactorización del proyecto y creación de rector.php.
 - Rector: previsualización y refactorización por proyecto y fichero.
 - SVN: borrado de tags desde URL.
-- Codex: actualización de am-marketplace desde la terminal.
-- Codex: listado de skills instaladas.
 
 ### Solved Issues
 
@@ -19,6 +17,16 @@
 - Rector: exclusión de doc, bbdd y ficheros ocultos.
 - Rector: etiqueta Previsualizar y exclusión de rutas ocultas e ignoradas en el selector.
 - SVN: etiqueta de borrado y distribución de botones corregidas.
+
+## 0.0.4
+
+### Features
+
+- Codex: actualización de am-marketplace desde la terminal.
+- Codex: listado de skills instaladas.
+
+### Solved Issues
+
 - Codex: comando válido al actualizar marketplaces.
 - Codex: selección del ejecutable registrado y de la arquitectura correcta.
 - Estilo Primary en Fix project e Instalar skills del am-marketplace.
