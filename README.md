@@ -66,6 +66,7 @@ Cada clonado solicita usuario y contraseña o token, también con un repositorio
 | **URL Repositorio** | Muestra la URL de la copia de trabajo, o la última URL guardada si no puede consultarla. Permite indicar la URL que utilizarán las acciones. |
 | **Checkout de la URL** | Solicita un nombre de proyecto y credenciales, descarga la URL en una carpeta nueva de `htdocs` y la abre al finalizar correctamente. |
 | **Crear tag desde URL** | Solicita un nombre de tag, una URL de destino y un comentario; mantiene visible el último tag mientras se escribe el nuevo nombre y crea el tag mediante una copia remota de la URL de origen. |
+| **Borrar tag desde URL** | Lista los tags de la carpeta `tags` del proyecto indicado, permite seleccionar uno y solicita el comentario antes de borrarlo mediante `svn delete` en la terminal. |
 | **Update desde URL** | Actualiza la copia de trabajo desde la URL indicada mediante `svn switch`, permitiendo cambiar la rama o ruta del repositorio asociada. |
 | **Commit desde URL** | Comprueba que la copia de trabajo corresponde a la URL indicada, solicita un comentario y publica sus cambios mediante `svn commit`. |
 | **Gestionar credenciales del proyecto** | Solicita y guarda el usuario y la contraseña SVN del proyecto identificado por el directorio de trabajo, que debe estar bajo `htdocs`. |
@@ -74,6 +75,8 @@ Cada clonado solicita usuario y contraseña o token, también con un repositorio
 | **Abrir Source Control** | Abre la vista de control de código fuente de VS Code. |
 
 Las credenciales del proyecto se guardan en `~/.subversion/auth/<ruta-del-proyecto-bajo-htdocs>/svn-credentials`, sin cifrar y con permisos de lectura y escritura para el propietario (`0600`). Cada checkout solicita las credenciales del nuevo proyecto, aunque haya un repositorio activo o credenciales guardadas. Las demás acciones SVN las reutilizan; si no están disponibles, los comandos de actualización, commit, creación de tags e historial permiten introducirlas en la terminal.
+
+El listado para borrar tags utiliza las credenciales guardadas del proyecto o la caché de autenticación de SVN. Busca la carpeta `tags` desde la raíz del proyecto o desde una URL de `trunk`, `branches` o `tags`.
 
 ## Codex
 

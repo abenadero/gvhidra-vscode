@@ -14,6 +14,7 @@ const exec = promisify(childProcess.execFile);
 const useDefault = Symbol('Use the input default value');
 let sandbox, testHome, configDirectory;
 let terminals, warnings, errors, information, inputs, answers, confirmations, commands, openedFolders, nestedDatabases;
+let picks, pickAnswers;
 const taskHost = createTaskHost(execution => {
     const args = execution.process === 'svn'
         ? ['--config-dir', configDirectory, ...execution.args] : execution.args;
@@ -41,6 +42,11 @@ const vscode = {
             inputs.push(options);
             const answer = answers.shift();
             return answer === useDefault ? options.value : answer;
+        },
+        showQuickPick: async (items, options) => {
+            picks.push({ items, options });
+            const label = pickAnswers.shift();
+            return items.find(item => item.label === label);
         },
         createTerminal: options => {
             const terminal = { options, show() { this.shown = true; }, sendText(command) { this.command = command; } };
@@ -98,6 +104,8 @@ beforeEach(async t => {
     information = [];
     inputs = [];
     answers = [];
+    picks = [];
+    pickAnswers = [];
     confirmations = [];
     commands = [];
     openedFolders = [];
@@ -173,9 +181,12 @@ test('renders the working-copy URL, editable repository input and SVN controls',
     assert.ok(html.includes(f.trunk.replace(/'/g, '&#39;')));
     assert.match(html, /id="svn-repository-url"/);
     assert.doesNotMatch(html, /readonly/);
-    for (const action of ['checkout', 'update', 'commit', 'createTag', 'manageProjectCredentials', 'resetCredentials', 'history', 'sourceControl']) {
+    for (const action of ['checkout', 'update', 'commit', 'createTag', 'deleteTag', 'manageProjectCredentials', 'resetCredentials', 'history', 'sourceControl']) {
         assert.ok(html.includes(`data-command="version-control.svn.${action}"`));
     }
+    const tagRow = html.match(/<div class="button-row">([\s\S]*?)<\/div>/)?.[1];
+    assert.ok(tagRow, 'Tag buttons must share a row');
+    assert.match(tagRow, /data-command="version-control.svn.createTag" data-input-id="svn-repository-url"[\s\S]*Crear tag desde URL[\s\S]*data-command="version-control.svn.deleteTag" data-input-id="svn-repository-url"[\s\S]*Borrar tag desde URL/);
     assert.equal(await helper.handleAction('unknownAction', f.trunk), false);
 });
 
@@ -303,6 +314,102 @@ test('tag placeholder uses the latest creation even after an older tag is modifi
     assert.equal(terminals.length, 0);
 });
 
+test('delete tag removes only the selected remote tag and records the comment literally', async () => {
+    const f = await fixture();
+    const tagName = "versión & ' $(touch NEVER_EXECUTED) @1";
+    const tagUrl = `${f.url}/tags/${encodeURIComponent(tagName)}`;
+    await svn(sandbox, 'copy', f.branch, `${tagUrl}@`, '-m', 'Create selected tag');
+    await svn(sandbox, 'copy', f.trunk, `${f.url}/tags/keep-me`, '-m', 'Keep another tag');
+    // Files in tags must not appear as deletable tags.
+    await svn(sandbox, 'copy', `${f.trunk}/file.txt`, `${f.url}/tags/notes.txt`, '-m', 'Tag notes');
+    await writeFile(path.join(f.local, 'file.txt'), 'uncommitted local change\n');
+    const helper = helperAt(f.local);
+    answers = ['demo-user', "password's=literal"];
+    await helper.handleAction('manageProjectCredentials', f.local);
+    inputs = [];
+    const message = "Delete's $(touch NEVER_EXECUTED)";
+    pickAnswers = [tagName];
+    answers = [message];
+    const revision = await svn(sandbox, 'info', '--show-item', 'revision', f.url);
+    assert.equal(await helper.handleAction('deleteTag', ` ${f.branch}/ `), true);
+    assert.deepEqual(picks[0].items.map(item => item.label), ['keep-me', tagName]);
+    assert.equal(picks[0].items.find(item => item.label === tagName).detail, tagUrl);
+    assert.equal(inputs.length, 1);
+    assert.ok(inputs[0].prompt.includes(tagName));
+    assert.ok(inputs[0].validateInput('   '));
+    assert.equal(inputs[0].validateInput(message), undefined);
+    assert.equal(terminals.length, 1);
+    assert.equal(terminals[0].shown, true);
+    assert.match(terminals[0].command, /svn delete --non-interactive --no-auth-cache/);
+    // The extension sends the operation to the terminal; the test executes it explicitly.
+    assert.equal(await svn(sandbox, 'info', '--show-item', 'revision', f.url), revision);
+    await runLastTerminal();
+    await assert.rejects(svn(sandbox, 'info', `${tagUrl}@`));
+    assert.equal(await svn(sandbox, 'list', `${f.url}/tags`), 'keep-me/\nnotes.txt');
+    assert.equal(Number(await svn(sandbox, 'info', '--show-item', 'revision', f.url)), Number(revision) + 1);
+    assert.ok((await svn(sandbox, 'log', '-l', '1', f.url)).includes(message));
+    assert.equal(await readFile(path.join(f.local, 'file.txt'), 'utf8'), 'uncommitted local change\n');
+    await assert.rejects(stat(path.join(f.local, 'NEVER_EXECUTED')), { code: 'ENOENT' });
+    assert.deepEqual(errors, []);
+});
+
+test('delete tag lists tags from the edited URL for roots, trunk, branches and tags', async () => {
+    const f = await fixture();
+    const selectedProject = `${f.url}/another-project`;
+    const tagUrl = `${selectedProject}/tags/release-1`;
+    await svn(sandbox, 'mkdir', selectedProject, `${selectedProject}/tags`, '-m', 'Another project layout');
+    await svn(sandbox, 'copy', f.trunk, tagUrl, '-m', 'Create tag in selected project');
+    const context = makeContext();
+    const helper = helperAt(f.local, context);
+    for (const source of [
+        selectedProject, `${selectedProject}/trunk`, `${selectedProject}/trunk/file.txt`,
+        `${selectedProject}/branches`, `${selectedProject}/branches/feature/file.txt`,
+        `${selectedProject}/tags/`, tagUrl, `${tagUrl}/file.txt`
+    ]) {
+        await helper.handleAction('deleteTag', source);
+        assert.deepEqual(picks.at(-1).items, [{ label: 'release-1', detail: tagUrl }]);
+        assert.equal(context.workspaceState.get(`gvhidra.svnRepository.${fileUri(f.local).toString()}`), source);
+    }
+    // Cancelling the tag selection never requests a comment or starts a command.
+    assert.equal(picks.length, 8);
+    assert.equal(inputs.length, 0);
+    assert.equal(terminals.length, 0);
+    assert.equal(await svn(sandbox, 'cat', `${tagUrl}/file.txt`), 'trunk');
+    assert.deepEqual(errors, []);
+});
+
+test('cancelling the deletion comment leaves the tag and repository unchanged', async () => {
+    const f = await fixture();
+    const tagUrl = `${f.url}/tags/release-1`;
+    await svn(sandbox, 'copy', f.trunk, tagUrl, '-m', 'Create tag');
+    const revision = await svn(sandbox, 'info', '--show-item', 'revision', f.url);
+    pickAnswers = ['release-1'];
+    await helperAt(f.local).handleAction('deleteTag', f.trunk);
+    assert.equal(picks.length, 1);
+    assert.equal(inputs.length, 1);
+    assert.equal(terminals.length, 0);
+    assert.equal(await svn(sandbox, 'info', '--show-item', 'revision', f.url), revision);
+    assert.equal(await svn(sandbox, 'cat', `${tagUrl}/file.txt`), 'trunk');
+});
+
+test('empty tag lists and failed queries explain the result without offering deletion or exposing credentials', async () => {
+    const f = await fixture();
+    const helper = helperAt(f.local);
+    await helper.handleAction('deleteTag', f.trunk);
+    assert.match(information[0], /No se han encontrado tags/);
+    const password = 'do-not-display-query-password';
+    answers = ['demo-user', password];
+    await helper.handleAction('manageProjectCredentials', f.local);
+    inputs = [];
+    await helper.handleAction('deleteTag', `${f.url}/missing/trunk`);
+    assert.match(errors[0], /No se pudieron consultar los tags/);
+    assert.equal(errors[0].includes(password), false);
+    assert.equal(picks.length, 0);
+    assert.equal(inputs.length, 0);
+    assert.equal(terminals.length, 0);
+    assert.equal(information.length, 1);
+});
+
 test('history shows the active file log and rejects files outside the working copy', async () => {
     const f = await fixture();
     const helper = helperAt(f.local);
@@ -409,7 +516,7 @@ test('empty URLs and cancelled prompts leave the working copy and repository unc
     const f = await fixture();
     const helper = helperAt(f.local);
     const revision = await svn(sandbox, 'info', '--show-item', 'revision', f.url);
-    for (const action of ['checkout', 'update', 'commit', 'createTag']) {
+    for (const action of ['checkout', 'update', 'commit', 'createTag', 'deleteTag']) {
         await helper.handleAction(action, ' ');
     }
     for (const cancelled of [[undefined], ['cancelled-user', undefined], ['cancelled-password', 'demo-user', undefined]]) {

@@ -87,18 +87,26 @@ export class SVNHelper {
                 repositoryUrl,
                 `example: ${SVNHelper.repositoryPlaceholder}`
             ),
-            WebviewControls.setButtonWithInput(
+            `<div class="button-column">${WebviewControls.setButtonWithInput(
                 `${SVNHelper.commandPrefix}.checkout`,
                 'Checkout de la URL',
                 SVNHelper.repositoryInputId,
                 {icon: 'download' }
-            ),
-            WebviewControls.setButtonWithInput(
-                `${SVNHelper.commandPrefix}.createTag`,
-                'Crear tag desde URL',
-                SVNHelper.repositoryInputId,
-                { icon: 'tag' }
-            ),
+            )}</div>`,
+            `<div class="button-row">${[
+                WebviewControls.setButtonWithInput(
+                    `${SVNHelper.commandPrefix}.createTag`,
+                    'Crear tag desde URL',
+                    SVNHelper.repositoryInputId,
+                    { icon: 'tag' }
+                ),
+                WebviewControls.setButtonWithInput(
+                    `${SVNHelper.commandPrefix}.deleteTag`,
+                    'Borrar tag desde URL',
+                    SVNHelper.repositoryInputId,
+                    { icon: 'trash' }
+                )
+            ].join('')}</div>`,
             WebviewControls.setButtonWithInput(
                 `${SVNHelper.commandPrefix}.update`,
                 'Update desde URL',
@@ -130,16 +138,18 @@ export class SVNHelper {
                     tooltip: 'Borra las credenciales SVN almacenadas para todos los repositorios'
                 }
             ),
-            WebviewControls.setButton(
-                `${SVNHelper.commandPrefix}.history`,
-                'Mostrar historial del fichero activo',
-                { variant: 'ghost', icon: 'history' }
-            ),
-            WebviewControls.setButton(
-                `${SVNHelper.commandPrefix}.sourceControl`,
-                'Abrir Source Control',
-                { variant: 'ghost', icon: 'source-control', tooltip: 'Abre la vista Source Control de VS Code' }
-            )
+            `<div class="button-row">${[
+                WebviewControls.setButton(
+                    `${SVNHelper.commandPrefix}.history`,
+                    'Mostrar historial del fichero activo',
+                    { variant: 'ghost', icon: 'history' }
+                ),
+                WebviewControls.setButton(
+                    `${SVNHelper.commandPrefix}.sourceControl`,
+                    'Abrir Source Control',
+                    { variant: 'ghost', icon: 'source-control', tooltip: 'Abre la vista Source Control de VS Code' }
+                )
+            ].join('')}</div>`
         ].join('');
     }
 
@@ -157,6 +167,7 @@ export class SVNHelper {
             update: () => this.update(value),
             commit: () => this.commit(value),
             createTag: () => this.createTag(value),
+            deleteTag: () => this.deleteTag(value),
             manageProjectCredentials: () => this.manageProjectCredentials(value),
             history: () => this.showHistory(),
             resetCredentials: () => this.resetCredentials(),
@@ -385,6 +396,71 @@ export class SVNHelper {
         const authentication = await this.authenticationOptionsForProject();
         await this.runTerminal(
             `svn copy ${authentication}${shellQuote(repositoryUrl)} ${shellQuote(destination.trim())} -m ${shellQuote(comment.trim())}`
+        );
+    }
+
+    /** Lista los tags remotos y solicita el comentario justo después de seleccionar uno. */
+    private async deleteTag(url?: string): Promise<void> {
+        const repositoryUrl = await this.repositoryFromInput(url);
+        if (!repositoryUrl) {
+            return;
+        }
+
+        let tagsUrl: string;
+        let tags: Array<{ label: string; detail: string }>;
+        try {
+            tagsUrl = tagsDirectoryUrl(repositoryUrl);
+            const credentials = await this.readProjectCredentials();
+            const authentication = credentials
+                ? ['--username', credentials.username, '--password', credentials.password]
+                : [];
+            const { stdout } = await execFileAsync('svn', [
+                'list', '--xml', '--non-interactive', '--no-auth-cache', ...authentication,
+                '--', `${tagsUrl}@`
+            ], { cwd: this.workspaceRoot()?.fsPath, timeout: 10_000, windowsHide: true });
+            tags = [...stdout.matchAll(/<entry\b[^>]*\bkind="dir"[^>]*>([\s\S]*?)<\/entry>/g)]
+                .map(([, entry]) => decodeXml(entry.match(/<name>([\s\S]*?)<\/name>/)?.[1] ?? ''))
+                .filter(name => name)
+                .map(name => ({ label: name, detail: `${tagsUrl}${encodeURIComponent(name)}` }))
+                .sort((left, right) => left.label.localeCompare(right.label));
+        } catch (error) {
+            // execFile incluye sus argumentos en error.message, incluidas las credenciales.
+            const stderr = (error as { stderr?: unknown })?.stderr;
+            void vscode.window.showErrorMessage(
+                'No se pudieron consultar los tags. Comprueba la URL, las credenciales SVN y la conexión.'
+                + (typeof stderr === 'string' && stderr.trim() ? `\n${stderr.trim()}` : '')
+            );
+            return;
+        }
+
+        if (tags.length === 0) {
+            void vscode.window.showInformationMessage(`No se han encontrado tags en ${tagsUrl}.`);
+            return;
+        }
+
+        const selection = await vscode.window.showQuickPick(tags, {
+            title: 'Borrar tag desde URL',
+            placeHolder: 'Selecciona el tag que quieres borrar',
+            matchOnDetail: true,
+            ignoreFocusOut: true
+        });
+        if (!selection) {
+            return;
+        }
+
+        const comment = await vscode.window.showInputBox({
+            title: 'Borrar tag desde URL',
+            prompt: `Comentario para borrar el tag ${selection.label}`,
+            ignoreFocusOut: true,
+            validateInput: value => value.trim() ? undefined : 'El comentario de borrado es obligatorio.'
+        });
+        if (comment === undefined) {
+            return;
+        }
+
+        const authentication = await this.authenticationOptionsForProject();
+        await this.runTerminal(
+            `svn delete ${authentication}-m ${shellQuote(comment.trim())} -- ${shellQuote(`${selection.detail}@`)}`
         );
     }
 
@@ -898,6 +974,15 @@ function suggestedTagUrl(sourceUrl: string, tagName: string): string {
     return lastSeparator >= 0
         ? `${source.slice(0, lastSeparator)}/tags/${tagName}`
         : `${source}/tags/${tagName}`;
+}
+
+/** Localiza tags desde la raíz del proyecto, trunk, branches o tags y sus descendientes. */
+function tagsDirectoryUrl(sourceUrl: string): string {
+    const source = new URL(sourceUrl);
+    const projectPath = source.pathname.match(/^(.*?)\/(?:trunk|branches|tags)(?:\/|$)/)?.[1]
+        ?? source.pathname.replace(/\/+$/, '');
+    source.pathname = `${projectPath}/tags/`;
+    return source.toString();
 }
 
 /**

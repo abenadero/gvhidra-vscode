@@ -4,11 +4,13 @@
 
 ### Features
 
+- SVN: borrado de tags desde URL.
 - Codex: actualización de am-marketplace desde la terminal.
 - Codex: listado de skills instaladas.
 
 ### Solved Issues
 
+- SVN: etiqueta de borrado y distribución de botones corregidas.
 - Codex: comando válido al actualizar marketplaces.
 - Codex: selección del ejecutable registrado y de la arquitectura correcta.
 - Estilo Primary en Fix project e Instalar skills del am-marketplace.
