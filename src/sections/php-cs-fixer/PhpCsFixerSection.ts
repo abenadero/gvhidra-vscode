@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import * as vscode from 'vscode';
+import { configurePhpPreviewTask } from '../../common/PhpPreviewTask';
 import { isExistingFile, selectPhpProjectFile } from '../../common/PhpProjectFiles';
 import { WorkingDirectoryControl } from '../../common/WorkingDirectoryControl';
 import { WebviewControls } from '../../webview/components/WebviewControls';
@@ -142,7 +143,9 @@ export class PhpCsFixerSection extends WebviewSection {
         await this.runFixer(
             this.buildFixArguments(configuration, file.fsPath, dryRun),
             `${dryRun ? 'Previsualizar' : 'Fix'} (selected file)`,
-            root
+            root,
+            dryRun,
+            file
         );
     }
 
@@ -169,7 +172,8 @@ export class PhpCsFixerSection extends WebviewSection {
         await this.runFixer(
             this.buildFixArguments(configuration, undefined, dryRun),
             `${dryRun ? 'Previsualizar' : 'Fix'} (project)`,
-            root
+            root,
+            dryRun
         );
     }
 
@@ -242,9 +246,17 @@ export class PhpCsFixerSection extends WebviewSection {
      * @param args Argumentos que se pasarán al ejecutable.
      * @param taskName Nombre visible de la tarea.
      * @param root Directorio de trabajo de la ejecución.
+     * @param dryRun Indica si se añade el contexto de la previsualización.
+     * @param file Fichero seleccionado, si la ejecución se limita a uno.
      * @returns Promesa que finaliza cuando VS Code acepta la tarea.
      */
-    private async runFixer(args: string[], taskName: string, root: vscode.Uri): Promise<void> {
+    private async runFixer(
+        args: string[],
+        taskName: string,
+        root: vscode.Uri,
+        dryRun: boolean,
+        file?: vscode.Uri
+    ): Promise<void> {
         const executable = await this.findExecutable(root);
         if (!executable) {
             void vscode.window.showErrorMessage('No se encuentra PHP CS Fixer. Instálalo en el proyecto, en Composer global o en PATH.');
@@ -265,6 +277,9 @@ export class PhpCsFixerSection extends WebviewSection {
             panel: vscode.TaskPanelKind.Dedicated,
             clear: true
         };
+        if (dryRun) {
+            configurePhpPreviewTask(task, 'PHP CS Fixer', root, file);
+        }
         await vscode.tasks.executeTask(task);
     }
 

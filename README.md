@@ -106,6 +106,8 @@ Los botones de previsualización se sitúan a la izquierda de los de corrección
 
 Las cuatro acciones requieren `.php-cs-fixer.php` en la raíz y muestran la salida en una terminal de tareas. Las previsualizaciones utilizan `--dry-run --diff` para mostrar las diferencias sin aplicar la corrección al código, como indica la [documentación de PHP CS Fixer](https://cs.symfony.com/doc/usage.html). Las acciones de fichero usan `--path-mode=intersection` para respetar el Finder y sus exclusiones, incluso si el fichero activo está en una carpeta excluida.
 
+Las previsualizaciones muestran la herramienta y la ruta absoluta del fichero al inicio y al final de la salida, incluso si no hay cambios propuestos. En las de proyecto se muestra su carpeta raíz. El nombre de la tarea identifica la herramienta y la ruta relativa del fichero.
+
 La plantilla actualizada parte de PSR-12, conserva las reglas de formato proporcionadas y utiliza siempre la raíz del proyecto (`__DIR__`) como directorio del Finder. Incluye las exclusiones compartidas con Rector mediante `exclude`, `notName`, `ignoreDotFiles` e `ignoreVCS`. Permite hasta 15 minutos por lote de trabajo paralelo; la ejecución completa puede durar más.
 
 La extensión conserva las configuraciones existentes. Si ya tienes `.php-cs-fixer.php`, añade `doc`, `bbdd`, `.svn` y `.hg` a `->exclude([...])`, mantén `->ignoreDotFiles(true)` y añade `->notName('gvHidraConfig*.xml')`. Para procesar el proyecto desde su raíz, utiliza `__DIR__` en `->in([...])`.
@@ -136,7 +138,9 @@ Los botones de previsualización se sitúan a la izquierda de los de refactoriza
 
 Todas las ejecuciones requieren `rector.php` en la raíz del proyecto y utilizan siempre ese fichero de forma explícita con `rector process --config <raíz-del-proyecto>/rector.php`. La salida se muestra en una terminal de tareas de VS Code. Las previsualizaciones añaden `--dry-run` para mostrar el diff sin aplicar la refactorización, como indica la [documentación de Rector](https://getrector.com/documentation/cli-options). En las acciones de proyecto, las rutas se leen de la configuración; en las de fichero, se pasa únicamente la ruta elegida. Las exclusiones se mantienen en la configuración.
 
-La plantilla inicial utiliza PHP 8.4, procesa `fuentes` y excluye `igep`, `templates_c`, `wscomun`, `jasper`, `custom`, `doc`, `bbdd`, `vendor`, `node_modules`, `.git`, `.svn`, `.hg`, `gvHidraConfig*.xml` y los ficheros cuyo nombre empieza por punto, a cualquier profundidad. Incluye los conjuntos de código muerto, calidad y estilo, además de reglas para variables locales, switches y excepciones.
+Las previsualizaciones muestran la herramienta y la ruta absoluta del fichero al inicio y al final de la salida, incluso si no hay cambios propuestos. En las de proyecto se muestra su carpeta raíz. El nombre de la tarea identifica la herramienta y la ruta relativa del fichero.
+
+La plantilla inicial utiliza PHP 8.4, procesa la raíz del proyecto (`__DIR__`) y excluye `igep`, `templates_c`, `wscomun`, `jasper`, `custom`, `doc`, `bbdd`, `vendor`, `node_modules`, `.git`, `.svn`, `.hg`, `gvHidraConfig*.xml` y los ficheros cuyo nombre empieza por punto, a cualquier profundidad. Incluye los conjuntos de código muerto, calidad y estilo, además de reglas para variables locales, switches y excepciones.
 
 ## XDebug3
 

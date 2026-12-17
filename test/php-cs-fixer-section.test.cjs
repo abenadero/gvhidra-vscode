@@ -112,17 +112,20 @@ function activate(file, isDirty = false, languageId = 'php') {
     return document;
 }
 
-async function installFixer(executable = path.join(project, 'vendor/bin/php-cs-fixer')) {
+async function installFixer(executable = path.join(project, 'vendor/bin/php-cs-fixer'), exitCode = 0) {
     await fs.mkdir(path.dirname(executable), { recursive: true });
     await fs.writeFile(executable, `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-fs.writeFileSync('fixer-invocation.json', JSON.stringify({ args, cwd: process.cwd() }));
+fs.writeFileSync('fixer-invocation.json', JSON.stringify({ args, cwd: process.cwd(), executable: process.argv[1] }));
+fs.writeSync(1, 'Salida de PHP CS Fixer\\n');
+fs.writeSync(2, 'Diagnóstico de PHP CS Fixer\\n');
 const separator = args.indexOf('--');
 const input = separator === -1 ? 'fuentes/project.php' : args[separator + 1];
 if (!args.includes('--dry-run') && fs.existsSync(input)) {
     fs.writeFileSync(input, fs.readFileSync(input, 'utf8').replace('before Fixer', 'after Fixer'));
 }
+process.exit(${exitCode});
 `);
     await fs.chmod(executable, 0o755);
     return executable;
@@ -131,6 +134,10 @@ if (!args.includes('--dry-run') && fs.existsSync(input)) {
 async function configure(section = new PhpCsFixerSection()) {
     await section.handleAction('createConfiguration');
     return section;
+}
+
+async function readInvocation() {
+    return JSON.parse(await fs.readFile(path.join(project, 'fixer-invocation.json'), 'utf8'));
 }
 
 test('renders preview buttons to the left of primary fix buttons and keeps configuration available', async () => {
@@ -201,8 +208,11 @@ test('previews the project with --dry-run --diff and fixes configured paths with
     const input = await write('fuentes/project.php');
     await section.handleAction('previewProject');
     await taskHost.running;
-    assert.deepEqual(taskHost.runs[0].execution.args, ['fix', `--config=${project}/.php-cs-fixer.php`, '--no-interaction', '--dry-run', '--diff']);
-    assert.equal(taskHost.runs[0].name, 'Previsualizar (project)');
+    assert.deepEqual((await readInvocation()).args, ['fix', `--config=${project}/.php-cs-fixer.php`, '--no-interaction', '--dry-run', '--diff']);
+    assert.equal(taskHost.runs[0].name, 'PHP CS Fixer — Previsualizar — project');
+    assert.equal(taskHost.runs[0].presentationOptions.echo, false);
+    assert.equal(taskHost.results[0].stdout,
+        `PHP CS Fixer — Previsualización\nProyecto: ${project}\n\nSalida de PHP CS Fixer\n\nFin de previsualización — PHP CS Fixer\nProyecto: ${project}\n`);
     assert.match(await fs.readFile(input, 'utf8'), /before Fixer/);
     await section.handleAction('fixProject');
     await taskHost.running;
@@ -225,7 +235,10 @@ test('previews and fixes only the active PHP file, with intersection and literal
     activate(input, true);
     await section.handleAction('previewSelectedFile');
     await taskHost.running;
-    assert.deepEqual(taskHost.runs[0].execution.args, ['fix', `--config=${project}/.php-cs-fixer.php`, '--no-interaction', '--dry-run', '--diff', '--path-mode=intersection', '--', input]);
+    assert.deepEqual((await readInvocation()).args, ['fix', `--config=${project}/.php-cs-fixer.php`, '--no-interaction', '--dry-run', '--diff', '--path-mode=intersection', '--', input]);
+    assert.equal(taskHost.runs[0].name, `PHP CS Fixer — Previsualizar — ${path.relative(project, input)}`);
+    assert.ok(taskHost.results[0].stdout.startsWith(`PHP CS Fixer — Previsualización\nFichero: ${input}\n`));
+    assert.ok(taskHost.results[0].stdout.endsWith(`Fin de previsualización — PHP CS Fixer\nFichero: ${input}\n`));
     assert.match(await fs.readFile(input, 'utf8'), /before Fixer/);
     await section.handleAction('fixSelectedFile');
     await taskHost.running;
@@ -235,6 +248,7 @@ test('previews and fixes only the active PHP file, with intersection and literal
     assert.equal(fileSaveCalls, 2);
     assert.equal(saveCalls, 0);
     assert.equal(picks.length, 0);
+    await assert.rejects(fs.stat(path.join(project, 'NEVER_EXECUTED')), { code: 'ENOENT' });
 });
 
 test('without an active file, lists only PHP files and excludes hidden and ignored project paths', async () => {
@@ -249,6 +263,9 @@ test('without an active file, lists only PHP files and excludes hidden and ignor
         await taskHost.running;
         assert.equal(taskHost.runs.at(-1).execution.args.at(-1), selected);
     }
+    assert.equal(taskHost.runs[0].name, 'PHP CS Fixer — Previsualizar — fuentes/chosen.php');
+    assert.ok(taskHost.results[0].stdout.startsWith(`PHP CS Fixer — Previsualización\nFichero: ${selected}\n`));
+    assert.ok(taskHost.results[0].stdout.endsWith(`Fin de previsualización — PHP CS Fixer\nFichero: ${selected}\n`));
     assert.deepEqual(picks[0].items.map(item => item.label), ['fuentes/chosen.php', 'fuentes/other.php']);
     assert.equal(picks.length, 2);
     assert.match(await fs.readFile(selected, 'utf8'), /after Fixer/);
@@ -313,6 +330,20 @@ test('task startup failures and missing executables are visible', async () => {
     assert.match(errors[1], /task rejected/);
 });
 
+test('preserves nonzero preview exit codes and diagnostics while printing the final file path', async () => {
+    await installFixer(undefined, 8);
+    const section = await configure();
+    const selected = await write('src/chosen.php');
+    pickAnswer = 'src/chosen.php';
+    await section.handleAction('previewSelectedFile');
+    await taskHost.running;
+    assert.equal(taskHost.results[0].exitCode, 8);
+    assert.ok(taskHost.results[0].stdout.startsWith(`PHP CS Fixer — Previsualización\nFichero: ${selected}\n`));
+    assert.ok(taskHost.results[0].stdout.endsWith(`Fin de previsualización — PHP CS Fixer\nFichero: ${selected}\n`));
+    assert.equal(taskHost.results[0].stderr, 'Diagnóstico de PHP CS Fixer\n');
+    assert.match(await fs.readFile(selected, 'utf8'), /before Fixer/);
+});
+
 test('uses the active root in multi-root workspaces and keeps it when focus changes during file selection', async () => {
     const section = await configure();
     const first = project;
@@ -329,7 +360,7 @@ test('uses the active root in multi-root workspaces and keeps it when focus chan
     beforePick = () => { vscode.window.activeTextEditor = { document: { uri: uri(path.join(first, 'other.php')) } }; };
     await section.handleAction('previewSelectedFile');
     await taskHost.running;
-    assert.equal(taskHost.runs[0].execution.process, executable);
+    assert.equal((await readInvocation()).executable, executable);
     assert.equal(taskHost.runs[0].execution.options.cwd, project);
     assert.equal(taskHost.runs[0].execution.args.at(-1), selected);
     assert.ok(taskHost.runs[0].execution.args.includes(`--config=${project}/.php-cs-fixer.php`));

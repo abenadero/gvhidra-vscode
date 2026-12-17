@@ -42,16 +42,20 @@ function createTaskHost(runProcess) {
                     return execution;
                 }
                 host.running = Promise.resolve().then(async () => {
-                    let exitCode, error;
+                    let exitCode, error, output;
                     try {
                         await host.beforeRun?.(execution);
-                        await runProcess(task.execution);
+                        output = await runProcess(task.execution);
                         exitCode = 0;
                     } catch (failure) {
                         error = failure;
                         exitCode = typeof failure.code === 'number' ? failure.code : undefined;
                     }
-                    host.results.push({ exitCode, error });
+                    host.results.push({
+                        exitCode, error,
+                        stdout: output?.stdout ?? error?.stdout ?? '',
+                        stderr: output?.stderr ?? error?.stderr ?? ''
+                    });
                     host.emitProcessEnd({ execution, exitCode });
                     host.emitTaskEnd({ execution });
                 });

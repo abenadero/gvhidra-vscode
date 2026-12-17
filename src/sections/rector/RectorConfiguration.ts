@@ -536,7 +536,7 @@ final class ContextualExceptionRector extends AbstractRector
 return RectorConfig::configure()
     ->withPhpVersion(PhpVersion::PHP_84)
     ->withPaths([
-        __DIR__ . '/fuentes',
+        __DIR__,
     ])
     ->withSkip([
 ${PHP_PROJECT_EXCLUDED_PATHS.map(pattern => `        '${pattern}',`).join('\n')}

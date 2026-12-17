@@ -11,7 +11,9 @@
 
 ### Solved Issues
 
+- Rector y PHP CS Fixer: ruta visible al inicio y al final de la previsualización.
 - Rector: retirada la etiqueta de extensión en la cabecera.
+- Rector: configuración desde la raíz del proyecto.
 - PHP CS Fixer: configuración desde la raíz del proyecto.
 - PHP CS Fixer: plantilla actualizada y exclusiones compartidas con Rector.
 - Rector: exclusión de doc, bbdd y ficheros ocultos.

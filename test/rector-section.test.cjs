@@ -101,7 +101,9 @@ async function installRector(executable = path.join(project, 'vendor/bin/rector'
     await fs.writeFile(executable, `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
-fs.writeFileSync('rector-invocation.json', JSON.stringify({ args, cwd: process.cwd() }));
+fs.writeFileSync('rector-invocation.json', JSON.stringify({ args, cwd: process.cwd(), executable: process.argv[1] }));
+fs.writeSync(1, 'Salida de Rector\\n');
+fs.writeSync(2, 'Diagnóstico de Rector\\n');
 const separator = args.indexOf('--');
 const input = separator === -1 ? 'rector-test-input.php' : args[separator + 1];
 if (!args.includes('--dry-run') && fs.existsSync(input)) {
@@ -116,6 +118,10 @@ process.exit(${exitCode});
 async function configure(section = new RectorSection()) {
     await section.handleAction('createConfiguration');
     return section;
+}
+
+async function readInvocation() {
+    return JSON.parse(await fs.readFile(path.join(project, 'rector-invocation.json'), 'utf8'));
 }
 
 async function listFiles(directory) {
@@ -259,7 +265,8 @@ test('executes a real process with explicit root config, literal paths and no ov
     const invocation = JSON.parse(await fs.readFile(path.join(project, 'rector-invocation.json'), 'utf8'));
     assert.deepEqual(invocation, {
         args: ['process', '--config', path.join(project, 'rector.php')],
-        cwd: project
+        cwd: project,
+        executable
     });
     assert.equal(taskHost.runs[0].execution.process, executable);
     assert.equal(taskHost.runs[0].scope, vscode.workspace.workspaceFolders[0]);
@@ -349,6 +356,11 @@ test('reports task startup errors and leaves nonzero process output to the task 
     await taskHost.running;
     assert.equal(taskHost.results[0].exitCode, 42);
     assert.equal(await fs.readFile(path.join(project, 'rector.php'), 'utf8'), RECTOR_CONFIGURATION);
+    await section.handleAction('previewProject');
+    await taskHost.running;
+    assert.equal(taskHost.results[1].exitCode, 42);
+    assert.ok(taskHost.results[1].stdout.endsWith(`Fin de previsualización — Rector\nProyecto: ${project}\n`));
+    assert.equal(taskHost.results[1].stderr, 'Diagnóstico de Rector\n');
 });
 
 test('preserves existing section headers and escapes multiple status labels and tooltips', () => {
@@ -367,8 +379,11 @@ test('project preview adds dry-run without overriding configured paths and leave
     const input = await writeProjectFile('rector-test-input.php');
     await section.handleAction('previewProject');
     await taskHost.running;
-    assert.deepEqual(taskHost.runs[0].execution.args, ['process', '--config', path.join(project, 'rector.php'), '--dry-run']);
-    assert.equal(taskHost.runs[0].name, 'Previsualizar (project)');
+    assert.deepEqual((await readInvocation()).args, ['process', '--config', path.join(project, 'rector.php'), '--dry-run']);
+    assert.equal(taskHost.runs[0].name, 'Rector — Previsualizar — project');
+    assert.equal(taskHost.runs[0].presentationOptions.echo, false);
+    assert.equal(taskHost.results[0].stdout,
+        `Rector — Previsualización\nProyecto: ${project}\n\nSalida de Rector\n\nFin de previsualización — Rector\nProyecto: ${project}\n`);
     assert.match(await fs.readFile(input, 'utf8'), /before Rector/);
     assert.equal(saveCalls, 1);
     await section.handleAction('refactorProject');
@@ -384,10 +399,12 @@ test('previews and refactors only the active file, saving that document and pres
     const other = await writeProjectFile('rector-test-input.php');
     await section.handleAction('previewSelectedFile');
     await taskHost.running;
-    assert.deepEqual(taskHost.runs[0].execution.args, [
+    assert.deepEqual((await readInvocation()).args, [
         'process', '--config', path.join(project, 'rector.php'), '--dry-run', '--', active
     ]);
-    assert.equal(taskHost.runs[0].name, 'Previsualizar (selected file)');
+    assert.equal(taskHost.runs[0].name, `Rector — Previsualizar — ${path.relative(project, active)}`);
+    assert.ok(taskHost.results[0].stdout.startsWith(`Rector — Previsualización\nFichero: ${active}\n`));
+    assert.ok(taskHost.results[0].stdout.endsWith(`Fin de previsualización — Rector\nFichero: ${active}\n`));
     assert.match(await fs.readFile(active, 'utf8'), /before Rector/);
     await section.handleAction('refactorSelectedFile');
     await taskHost.running;
@@ -400,6 +417,7 @@ test('previews and refactors only the active file, saving that document and pres
     assert.equal(picks.length, 0);
     assert.equal(searchCalls.length, 0);
     assert.equal(taskHost.results.every(result => result.exitCode === 0), true);
+    await assert.rejects(fs.stat(path.join(project, 'NEVER_EXECUTED')), { code: 'ENOENT' });
 });
 
 test('without an active file, lists eligible project files with relative paths and executes only the chosen file', async () => {
@@ -432,9 +450,12 @@ test('without an active file, lists eligible project files with relative paths a
     assert.match(searchCalls[0].exclude, /\*\*\/\.\*\/\*\*/);
     assert.match(searchCalls[0].exclude, /\*\*\/vendor\/\*\*/);
     assert.equal(taskHost.runs[0].execution.options.cwd, project);
-    assert.deepEqual(taskHost.runs[0].execution.args, [
+    assert.deepEqual((await readInvocation()).args, [
         'process', '--config', path.join(project, 'rector.php'), '--dry-run', '--', selected
     ]);
+    assert.equal(taskHost.runs[0].name, 'Rector — Previsualizar — fuentes/chosen.php');
+    assert.ok(taskHost.results[0].stdout.startsWith(`Rector — Previsualización\nFichero: ${selected}\n`));
+    assert.ok(taskHost.results[0].stdout.endsWith(`Fin de previsualización — Rector\nFichero: ${selected}\n`));
     assert.match(await fs.readFile(selected, 'utf8'), /before Rector/);
     vscode.window.activeTextEditor = undefined;
     beforePick = undefined;
@@ -552,9 +573,9 @@ test('selected-file actions use the active workspace root in a multi-root projec
     await section.handleAction('createConfiguration');
     await section.handleAction('previewSelectedFile');
     await taskHost.running;
-    assert.equal(taskHost.runs[0].execution.process, executable);
+    assert.equal((await readInvocation()).executable, executable);
     assert.equal(taskHost.runs[0].execution.options.cwd, project);
-    assert.deepEqual(taskHost.runs[0].execution.args, [
+    assert.deepEqual((await readInvocation()).args, [
         'process', '--config', path.join(project, 'rector.php'), '--dry-run', '--', selected
     ]);
     await assert.rejects(fs.stat(path.join(firstProject, 'rector-invocation.json')), { code: 'ENOENT' });

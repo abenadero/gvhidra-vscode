@@ -3,6 +3,7 @@ import { access, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import * as vscode from 'vscode';
+import { configurePhpPreviewTask } from '../../common/PhpPreviewTask';
 import { isExistingFile, selectPhpProjectFile } from '../../common/PhpProjectFiles';
 import { WorkingDirectoryControl } from '../../common/WorkingDirectoryControl';
 import { WebviewControls } from '../../webview/components/WebviewControls';
@@ -166,6 +167,9 @@ export class RectorSection extends WebviewSection {
                 panel: vscode.TaskPanelKind.Dedicated,
                 clear: true
             };
+            if (dryRun) {
+                configurePhpPreviewTask(task, 'Rector', root, file);
+            }
             await vscode.tasks.executeTask(task);
         } catch (error) {
             void vscode.window.showErrorMessage(`No se pudo ejecutar Rector en ${root.fsPath}: ${errorMessage(error)}`);
