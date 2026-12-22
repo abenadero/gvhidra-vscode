@@ -28,16 +28,19 @@ El proyecto está escrito en TypeScript estricto y usa la API de VS Code y los m
 | `src/common/GitAuthentication.ts` | Captura de credenciales Git y preparación del entorno temporal de autenticación. |
 | `src/sections/version-control/` | `VersionControlSection` detecta el repositorio y delega en `GITHelper` o `SVNHelper`; `ProjectCheckout` comparte la creación del destino y la ejecución de las descargas. |
 | `src/sections/codex/` | Localiza la CLI de Codex incluida en `openai.chatgpt` y gestiona am-marketplace; `MarketplaceGitAuthentication` adapta la autenticación Git compartida. |
-| `src/sections/php-cs-fixer/` | Localiza y ejecuta PHP CS Fixer; `PhpCsFixerConfiguration.ts` contiene la plantilla de configuración PHP. |
+| `src/sections/php-cs-fixer/` | Localiza y ejecuta PHP CS Fixer y permite copiar su plantilla de configuración. |
+| `src/sections/rector/` | Localiza y ejecuta Rector y permite copiar su plantilla de configuración. |
 | `src/sections/xdebug3/` | Genera `.vscode/launch.json` para Xdebug 3 y delega el inicio de la depuración en VS Code. |
 | `src/sections/docker-container/` | Ejecuta las acciones Docker Compose del entorno gvhidradev. |
 | `src/sections/utils/` | Gestiona los logs PHP y la limpieza de ficheros `:Zone.Identifier`. |
 | `src/sections/documentation/` | Abre la documentación y los servicios externos; Manual y Wiki se leen de la configuración de VS Code. |
 | `test/` | Pruebas con `node:test`; `support/task-host.cjs` simula el ciclo de tareas de VS Code ejecutando procesos reales. |
 | `assets/icons/` | Recursos gráficos de la extensión. |
+| `assets/templates/` | Plantillas PHP de Rector y PHP CS Fixer; los botones las copian íntegramente al proyecto mediante `ProjectConfiguration`. |
 
 ### Interfaz y acciones
 
+- Todas las confirmaciones de acciones deben ser diálogos modales de VS Code (`{ modal: true }`). Nunca usar notificaciones para pedir confirmación. Reutilizar `confirmAction` de `src/common/ConfirmAction.ts` para «Aceptar» y «Cancelar». Solo una aceptación explícita permite continuar. Cancelar, cerrar o pulsar Escape debe detener la acción.
 - El código TypeScript de las secciones se ejecuta en el Extension Host. El DOM y `acquireVsCodeApi()` pertenecen únicamente al script del Webview.
 - El Webview envía mensajes con `{ command, value? }`. El proveedor valida su estructura y delega por el prefijo `<id-seccion>.<accion>`; control de versiones añade el prefijo `git.` o `svn.` a la acción.
 - Cada sección implementa `WebviewSection` y devuelve `false` ante acciones desconocidas. Para añadir una sección, implementarla en `src/sections/` y registrarla en el proveedor.

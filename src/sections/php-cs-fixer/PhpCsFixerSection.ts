@@ -1,15 +1,15 @@
 import { execFile } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import * as vscode from 'vscode';
+import { confirmCodeModification } from '../../common/CodeModificationConfirmation';
 import { configurePhpPreviewTask } from '../../common/PhpPreviewTask';
 import { isExistingFile, selectPhpProjectFile } from '../../common/PhpProjectFiles';
+import { writeProjectConfiguration } from '../../common/ProjectConfiguration';
 import { WorkingDirectoryControl } from '../../common/WorkingDirectoryControl';
 import { WebviewControls } from '../../webview/components/WebviewControls';
 import { sectionMarkup, WebviewSection } from '../WebviewSection';
-import { PHP_CS_FIXER_CONFIGURATION } from './PhpCsFixerConfiguration';
 
 const execFileAsync = promisify(execFile);
 
@@ -134,6 +134,9 @@ export class PhpCsFixerSection extends WebviewSection {
         if (!file) {
             return;
         }
+        if (!dryRun && !await confirmCodeModification('PHP CS Fixer')) {
+            return;
+        }
         const document = vscode.workspace.textDocuments.find(candidate =>
             candidate.uri.scheme === 'file' && candidate.uri.fsPath === file.fsPath);
         if (document?.isDirty && !await document.save()) {
@@ -164,6 +167,9 @@ export class PhpCsFixerSection extends WebviewSection {
         }
         const configuration = await this.requireProjectConfiguration(root);
         if (!configuration) {
+            return;
+        }
+        if (!dryRun && !await confirmCodeModification('PHP CS Fixer')) {
             return;
         }
         if (!await vscode.workspace.saveAll(false)) {
@@ -215,7 +221,7 @@ export class PhpCsFixerSection extends WebviewSection {
     }
 
     /**
-     * Crea la configuración proporcionada por la extensión sin sobrescribir cambios del usuario.
+     * Crea la configuración de la extensión o solicita confirmación para sobrescribirla.
      *
      * @returns Promesa que finaliza cuando el fichero se crea o la operación se descarta.
      */
@@ -227,14 +233,8 @@ export class PhpCsFixerSection extends WebviewSection {
         }
 
         const configuration = vscode.Uri.joinPath(root, '.php-cs-fixer.php');
-        try {
-            await writeFile(configuration.fsPath, PHP_CS_FIXER_CONFIGURATION, { encoding: 'utf8', flag: 'wx' });
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-                void vscode.window.showWarningMessage(`El fichero ya existe: ${configuration.fsPath}`);
-                return;
-            }
-            throw error;
+        if (!await writeProjectConfiguration(configuration.fsPath, 'php-cs-fixer.php')) {
+            return;
         }
         void vscode.window.showInformationMessage(`Configuración de PHP CS Fixer creada en ${configuration.fsPath}.`);
     }

@@ -76,7 +76,7 @@ export function readInstalledSkills(executable: string, cwd: string): Promise<Co
         send({
             id: 1,
             method: 'initialize',
-            params: { clientInfo: { name: 'gvhidra_vscode', version: '0.0.5' }, capabilities: null }
+            params: { clientInfo: { name: 'gvhidra_vscode', version: '0.0.6' }, capabilities: null }
         });
     });
 }

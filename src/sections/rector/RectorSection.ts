@@ -1,14 +1,15 @@
 import { constants } from 'node:fs';
-import { access, stat, writeFile } from 'node:fs/promises';
+import { access, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import * as vscode from 'vscode';
+import { confirmCodeModification } from '../../common/CodeModificationConfirmation';
 import { configurePhpPreviewTask } from '../../common/PhpPreviewTask';
 import { isExistingFile, selectPhpProjectFile } from '../../common/PhpProjectFiles';
+import { writeProjectConfiguration } from '../../common/ProjectConfiguration';
 import { WorkingDirectoryControl } from '../../common/WorkingDirectoryControl';
 import { WebviewControls } from '../../webview/components/WebviewControls';
 import { sectionMarkup, WebviewSection } from '../WebviewSection';
-import { RECTOR_CONFIGURATION } from './RectorConfiguration';
 
 /** Refactoriza el proyecto con Rector y su configuración explícita en la raíz. */
 export class RectorSection extends WebviewSection {
@@ -82,7 +83,7 @@ export class RectorSection extends WebviewSection {
         }
     }
 
-    /** Crea rector.php de forma exclusiva para conservar cualquier fichero existente. */
+    /** Crea rector.php o solicita confirmación para sobrescribirlo si ya existe. */
     private async createConfiguration(): Promise<void> {
         const root = WorkingDirectoryControl.current();
         if (!root) {
@@ -92,13 +93,11 @@ export class RectorSection extends WebviewSection {
 
         const configuration = vscode.Uri.joinPath(root, 'rector.php');
         try {
-            await writeFile(configuration.fsPath, RECTOR_CONFIGURATION, { encoding: 'utf8', flag: 'wx' });
-            void vscode.window.showInformationMessage(`Configuración de Rector creada en ${configuration.fsPath}.`);
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-                void vscode.window.showWarningMessage(`El fichero ya existe: ${configuration.fsPath}`);
+            if (!await writeProjectConfiguration(configuration.fsPath, 'rector.php')) {
                 return;
             }
+            void vscode.window.showInformationMessage(`Configuración de Rector creada en ${configuration.fsPath}.`);
+        } catch (error) {
             void vscode.window.showErrorMessage(`No se pudo crear ${configuration.fsPath}: ${errorMessage(error)}`);
         }
     }
@@ -135,6 +134,11 @@ export class RectorSection extends WebviewSection {
                 if (!file) {
                     return;
                 }
+            }
+            if (!dryRun && !await confirmCodeModification('Rector')) {
+                return;
+            }
+            if (file) {
                 const filePath = file.fsPath;
                 const document = vscode.workspace.textDocuments.find(candidate =>
                     candidate.uri.scheme === 'file' && candidate.uri.fsPath === filePath);

@@ -4,7 +4,7 @@
   "description": "Apoyo al desarrollo gvHidra en entornos de la GVA con gvhidradev dentro de WSL.",
   "publisher": "abenadero",
   "icon": "assets/icons/logo256px.png",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "license": "MIT",
   "categories": [
     "Formatters",
@@ -43,7 +43,7 @@
       "activitybar": [
         {
           "id": "gvhidra-vscode",
-          "title": "GVHidra",
+          "title": "GVHidra Extension v0.0.6",
           "icon": "assets/icons/gvHIDRA-icon-solid-monochrome-64px.svg"
         }
       ]
@@ -52,7 +52,7 @@
       "gvhidra-vscode": [
         {
           "id": "gvhidra-vscode.main",
-          "name": "GVHidra",
+          "name": "GVHidra Extension v0.0.6",
           "type": "webview"
         }
       ]
@@ -74,6 +74,7 @@
     }
   },
   "scripts": {
+    "precompile": "node src/sync-view-title.cjs",
     "vscode:prepublish": "npm run clean && npm run compile",
     "clean": "node -e \"require('node:fs').rmSync('out', { recursive: true, force: true })\"",
     "compile": "tsc -p ./",

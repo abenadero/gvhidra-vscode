@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.0.6
+
+### Features
+
+- La versión de la extensión aparece solo en la cabecera del panel.
+- Utils pide confirmación antes de vaciar los logs de PHP 7.4 y 8.4.
+- PHP CS Fixer y Rector avisan del riesgo y piden confirmación antes de modificar el código.
+- PHP CS Fixer y Rector piden confirmación para sobrescribir la configuración existente.
+- Las plantillas de PHP CS Fixer y Rector incluyen reglas personalizadas con sus identificadores de Sonar.
+- Rector elimina fragmentos XML comentados.
+
+### Solved Issues
+
+- Todas las confirmaciones de acciones se muestran en diálogos modales.
+- La cabecera «GVHidra Extension» muestra la versión incluso cuando VS Code agrupa la vista con el panel.
+- Rector procesa el proyecto desde la raíz en lugar de limitarse a `fuentes`.
+- Rector admite hasta 15 minutos por lote paralelo.
+- Las previsualizaciones de PHP CS Fixer y Rector muestran la ruta al inicio y al final.
+- Las plantillas y los selectores de ambas herramientas excluyen `rector.php` y `.php-cs-fixer.php`.
+
 ## 0.0.5
 
 ### Features
@@ -11,9 +31,7 @@
 
 ### Solved Issues
 
-- Rector y PHP CS Fixer: ruta visible al inicio y al final de la previsualización.
 - Rector: retirada la etiqueta de extensión en la cabecera.
-- Rector: configuración desde la raíz del proyecto.
 - PHP CS Fixer: configuración desde la raíz del proyecto.
 - PHP CS Fixer: plantilla actualizada y exclusiones compartidas con Rector.
 - Rector: exclusión de doc, bbdd y ficheros ocultos.

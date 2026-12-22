@@ -23,8 +23,12 @@ Cada herramienta requiere sus propias dependencias y los permisos de acceso a lo
 ## Acceso al panel
 
 1. Abre el proyecto de gvhidradev desde una ventana de VS Code conectada a WSL.
-2. Pulsa el icono **GVHidra** de la barra de actividad.
+2. Pulsa el icono **GVHidra Extension** de la barra de actividad.
 3. Despliega la sección de la herramienta que quieras utilizar.
+
+La cabecera muestra **GVHidra Extension** seguida de la versión en uso.
+
+Las confirmaciones de acciones aparecen en diálogos modales. Solo se continúa al aceptar. Cancelar, cerrar el diálogo o pulsar Escape detiene la acción.
 
 ### Directorio de trabajo
 
@@ -100,17 +104,21 @@ Permite generar la configuración de estilo y ejecutar PHP CS Fixer sobre el pro
 | **Fix (project)** | Guarda los documentos abiertos y aplica la corrección a las rutas del Finder de la configuración. |
 | **Previsualizar (selected file)** | Guarda el fichero PHP activo si tiene cambios y muestra sus cambios propuestos mediante `--dry-run --diff`; si no hay uno activo del proyecto, permite elegirlo de un listado. |
 | **Fix (selected file)** | Guarda y corrige únicamente el fichero PHP activo del proyecto o el elegido en el listado. |
-| **Crear fichero configuración** | Crea `.php-cs-fixer.php` en el directorio de trabajo si todavía no existe. |
+| **Crear fichero configuración** | Crea `.php-cs-fixer.php` en el directorio de trabajo y solicita confirmación si ya existe. |
 
-Los botones de previsualización se sitúan a la izquierda de los de corrección. El selector lista ficheros PHP ordenados por su ruta relativa y comparte las exclusiones de Rector: omite carpetas y ficheros ocultos, `igep`, `templates_c`, `wscomun`, `jasper`, `custom`, `doc`, `bbdd`, `vendor`, `node_modules`, `.git`, `.svn`, `.hg` y `gvHidraConfig*.xml`, a cualquier profundidad. Cancelar el selector cancela la acción.
+Los botones **Fix** de proyecto y fichero avisan de que modificarán el código para adecuarlo al formato esperado por Sonar, con riesgo bajo y revisión recomendada tras la ejecución. **Aceptar** continúa; **Cancelar** o cerrar el aviso cancela la acción antes de guardar documentos o ejecutar la herramienta. Las previsualizaciones no requieren esta confirmación.
+
+Los botones de previsualización se sitúan a la izquierda de los de corrección. El selector lista ficheros PHP ordenados por su ruta relativa y comparte las exclusiones habituales de las plantillas: omite carpetas y ficheros ocultos, `igep`, `templates_c`, `wscomun`, `jasper`, `custom`, `doc`, `bbdd`, `vendor`, `node_modules`, `.git`, `.svn`, `.hg`, `rector.php` y `gvHidraConfig*.xml`, a cualquier profundidad. Cancelar el selector cancela la acción.
 
 Las cuatro acciones requieren `.php-cs-fixer.php` en la raíz y muestran la salida en una terminal de tareas. Las previsualizaciones utilizan `--dry-run --diff` para mostrar las diferencias sin aplicar la corrección al código, como indica la [documentación de PHP CS Fixer](https://cs.symfony.com/doc/usage.html). Las acciones de fichero usan `--path-mode=intersection` para respetar el Finder y sus exclusiones, incluso si el fichero activo está en una carpeta excluida.
 
 Las previsualizaciones muestran la herramienta y la ruta absoluta del fichero al inicio y al final de la salida, incluso si no hay cambios propuestos. En las de proyecto se muestra su carpeta raíz. El nombre de la tarea identifica la herramienta y la ruta relativa del fichero.
 
-La plantilla actualizada parte de PSR-12, conserva las reglas de formato proporcionadas y utiliza siempre la raíz del proyecto (`__DIR__`) como directorio del Finder. Incluye las exclusiones compartidas con Rector mediante `exclude`, `notName`, `ignoreDotFiles` e `ignoreVCS`. Permite hasta 15 minutos por lote de trabajo paralelo; la ejecución completa puede durar más.
+El botón copia íntegramente `assets/templates/php-cs-fixer.php` como `.php-cs-fixer.php`, incluidos los comentarios que identifican las reglas de Sonar. La plantilla contiene una lista explícita de reglas de formato y correctores personalizados; utiliza la raíz del proyecto (`__DIR__`) como directorio del Finder y excluye las configuraciones de ambas herramientas. Permite hasta 15 minutos por lote de trabajo paralelo; la ejecución completa puede durar más.
 
-La extensión conserva las configuraciones existentes. Si ya tienes `.php-cs-fixer.php`, añade `doc`, `bbdd`, `.svn` y `.hg` a `->exclude([...])`, mantén `->ignoreDotFiles(true)` y añade `->notName('gvHidraConfig*.xml')`. Para procesar el proyecto desde su raíz, utiliza `__DIR__` en `->in([...])`.
+La plantilla permite únicamente dos correctores `risky`: `no_trailing_whitespace_in_string` y `Sonar/no_blank_output_after_close`; rechaza cualquier otro. Estos correctores pueden modificar espacios que forman parte de cadenas o de la salida.
+
+Si `.php-cs-fixer.php` ya existe, el botón de creación muestra un aviso con su ruta completa y las opciones **Aceptar** y **Cancelar**. Aceptar lo sobrescribe con la plantilla de la extensión; cancelar o cerrar el aviso conserva el fichero. Para adoptar todas las reglas actualizadas de Sonar, regenera la configuración con este botón.
 
 Si ya tienes `.php-cs-fixer.php`, añade esta llamada después de `return (new PhpCsFixer\Config())` para ampliar el límite de los procesos paralelos:
 
@@ -132,15 +140,27 @@ La cabecera muestra **Ready** cuando encuentra el ejecutable, con su ruta al sit
 | **Refactorizar (project)** | Guarda los documentos abiertos y ejecuta la refactorización de las rutas configuradas en `rector.php`. |
 | **Previsualizar (selected file)** | Guarda el fichero activo si tiene cambios y muestra sus cambios propuestos mediante `--dry-run`. Si no hay un fichero activo del proyecto, permite seleccionarlo de un listado. |
 | **Refactorizar (selected file)** | Guarda y refactoriza únicamente el fichero activo del proyecto o el elegido en el listado. |
-| **Crear fichero configuración** | Crea `rector.php` en la raíz del directorio de trabajo si todavía no existe, conservando cualquier configuración existente. |
+| **Crear fichero configuración** | Crea `rector.php` en la raíz del directorio de trabajo y solicita confirmación si ya existe. |
 
-Los botones de previsualización se sitúan a la izquierda de los de refactorización. El listado de selección muestra los ficheros ordenados por su ruta relativa. Omite las carpetas y ficheros ocultos y las rutas excluidas por la plantilla de `rector.php`: `igep`, `templates_c`, `wscomun`, `jasper`, `custom`, `doc`, `bbdd`, `vendor`, `node_modules`, `.git`, `.svn`, `.hg` y los ficheros `gvHidraConfig*.xml`, a cualquier profundidad. Cancelar el selector cancela la acción.
+Los botones **Refactorizar** de proyecto y fichero avisan de que modificarán el código aplicando numerosas reglas de refactorización, con riesgo elevado y revisión requerida tras la ejecución. **Aceptar** continúa; **Cancelar** o cerrar el aviso cancela la acción antes de guardar documentos o ejecutar la herramienta. Las previsualizaciones no requieren esta confirmación.
+
+Si `rector.php` ya existe, el aviso muestra su ruta completa y las opciones **Aceptar** y **Cancelar**. Aceptar lo sobrescribe con la plantilla de la extensión; cancelar o cerrar el aviso conserva el fichero.
+
+Los botones de previsualización se sitúan a la izquierda de los de refactorización. El listado de selección muestra los ficheros ordenados por su ruta relativa. Omite las carpetas y ficheros ocultos y las exclusiones habituales de la plantilla de `rector.php`: `igep`, `templates_c`, `wscomun`, `jasper`, `custom`, `doc`, `bbdd`, `vendor`, `node_modules`, `.git`, `.svn`, `.hg`, `rector.php` y los ficheros `gvHidraConfig*.xml`, a cualquier profundidad. Cancelar el selector cancela la acción.
 
 Todas las ejecuciones requieren `rector.php` en la raíz del proyecto y utilizan siempre ese fichero de forma explícita con `rector process --config <raíz-del-proyecto>/rector.php`. La salida se muestra en una terminal de tareas de VS Code. Las previsualizaciones añaden `--dry-run` para mostrar el diff sin aplicar la refactorización, como indica la [documentación de Rector](https://getrector.com/documentation/cli-options). En las acciones de proyecto, las rutas se leen de la configuración; en las de fichero, se pasa únicamente la ruta elegida. Las exclusiones se mantienen en la configuración.
 
 Las previsualizaciones muestran la herramienta y la ruta absoluta del fichero al inicio y al final de la salida, incluso si no hay cambios propuestos. En las de proyecto se muestra su carpeta raíz. El nombre de la tarea identifica la herramienta y la ruta relativa del fichero.
 
-La plantilla inicial utiliza PHP 8.4, procesa la raíz del proyecto (`__DIR__`) y excluye `igep`, `templates_c`, `wscomun`, `jasper`, `custom`, `doc`, `bbdd`, `vendor`, `node_modules`, `.git`, `.svn`, `.hg`, `gvHidraConfig*.xml` y los ficheros cuyo nombre empieza por punto, a cualquier profundidad. Incluye los conjuntos de código muerto, calidad y estilo, además de reglas para variables locales, switches y excepciones.
+El botón copia íntegramente `assets/templates/rector.php` como `rector.php`, incluidos los comentarios que identifican las reglas de Sonar. La plantilla utiliza PHP 8.4, procesa PHP y XML desde la raíz del proyecto (`__DIR__`) y selecciona reglas explícitas del perfil de Sonar, con refactorizaciones personalizadas para nombres, parámetros, código sin uso, condiciones, retornos, excepciones, comentarios y líneas largas. Excluye las configuraciones de ambas herramientas, las carpetas habituales y los ficheros ocultos, y aplica comprobaciones adicionales para descartar XML de configuración o con código PHP.
+
+La plantilla permite hasta 15 minutos por lote de trabajo paralelo; la ejecución completa puede durar más. Para ampliar el límite en un `rector.php` existente, añade esta llamada después de `RectorConfig::configure()`:
+
+```php
+    ->withParallel(timeoutSeconds: 900)
+```
+
+Las dos plantillas se mantienen como ficheros PHP editables en `assets/templates/` y se incluyen directamente en el VSIX. Para actualizarlas, modifica esos ficheros; los botones copian su contenido sin interpolación ni sustitución de reglas.
 
 ## XDebug3
 
@@ -181,7 +201,7 @@ Utilidades que actúan sobre `~/gvhidra` del usuario de WSL, independientemente 
 | **Limpiar log de errores PHP 8.4** | Vacía `~/gvhidra/gvhidradev/logs/php84/error.log` sin eliminar el fichero. |
 | **Delete zone identifiers** | Elimina los ficheros cuyo nombre termina en `:Zone.Identifier` de `~/gvhidra` y sus subdirectorios, incluidos los ocultos. Omite las carpetas ignoradas y no sigue enlaces simbólicos. Muestra el número de ficheros eliminados e informa de los errores si no puede completar el borrado. |
 
-Cada botón de limpieza aparece a la derecha del botón de apertura de su versión de PHP. El borrado de Zone.Identifier ocupa la última fila.
+Cada botón de limpieza aparece a la derecha del botón de apertura de su versión de PHP. Antes de vaciar el log, un diálogo modal indica la versión de PHP y pide confirmación. El borrado de Zone.Identifier ocupa la última fila.
 
 Si un log no existe o no se puede abrir o vaciar, se muestra un mensaje de error.
 
@@ -208,7 +228,7 @@ Las direcciones de **Manual** y **Wiki** se pueden ajustar en la configuración 
 
 ## Desarrollo y empaquetado
 
-Las novedades y correcciones de la versión `0.0.5` están recogidas en [CHANGELOG.md](CHANGELOG.md).
+Las novedades y correcciones de la versión `0.0.6` están recogidas en [CHANGELOG.md](CHANGELOG.md).
 
 Para compilar y empaquetar la extensión se necesita Node.js 22 o posterior y npm. Las pruebas de control de versiones utilizan `git`, `svn` y `svnadmin`. Para incluir la prueba de integración con PHP CS Fixer real, define `GVHIDRA_TEST_PHP_CS_FIXER` con la ruta absoluta de su ejecutable al lanzar `npm test`.
 
@@ -219,12 +239,12 @@ npm run package:ls
 npm run package
 ```
 
-`package:ls` permite revisar los archivos que se incluirán. `package` limpia la compilación anterior, compila automáticamente la extensión y genera `gvhidra-vscode-0.0.5.vsix` en la raíz del repositorio. El paquete incluye el código compilado, los iconos, este README, el changelog y la licencia; excluye las fuentes TypeScript, las pruebas y las dependencias de desarrollo. La extensión no utiliza dependencias de ejecución de npm, por lo que el empaquetado omite su búsqueda.
+`package:ls` permite revisar los archivos que se incluirán. `package` limpia la compilación anterior, compila automáticamente la extensión y genera `gvhidra-vscode-0.0.6.vsix` en la raíz del repositorio. El paquete incluye el código compilado, los iconos, las plantillas PHP, este README, el changelog y la licencia. Excluye las fuentes TypeScript, las pruebas y las dependencias de desarrollo. La extensión no utiliza dependencias de ejecución de npm, por lo que el empaquetado omite su búsqueda.
 
 El VSIX se puede instalar desde **Extensions: Install from VSIX...** o con:
 
 ```bash
-code --install-extension ./gvhidra-vscode-0.0.5.vsix
+code --install-extension ./gvhidra-vscode-0.0.6.vsix
 ```
 
 ## Licencia

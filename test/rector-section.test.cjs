@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
+const { readFileSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const Module = require('node:module');
 const os = require('node:os');
@@ -13,6 +14,11 @@ const taskHost = createTaskHost(execution => exec(execution.process, execution.a
 const uri = fsPath => ({ fsPath, scheme: 'file' });
 let sandbox, project, testHome, warnings, errors, information, saveResult, saveCalls;
 let picks, pickAnswer, searchCalls, beforePick, fileSaveCalls, fileSaveResult;
+let warningActions, warningAnswer;
+const modalConfirmation = {
+    options: { modal: true },
+    actions: [{ title: 'Aceptar' }, { title: 'Cancelar', isCloseAffordance: true }]
+};
 const vscode = {
     ...taskHost.api,
     TaskPanelKind: { Dedicated: 2 },
@@ -40,7 +46,11 @@ const vscode = {
         }
     },
     window: {
-        showWarningMessage: async message => { warnings.push(message); },
+        showWarningMessage: async (message, options, ...actions) => {
+            warnings.push(message);
+            warningActions.push({ options, actions });
+            return actions.find(action => action.title === warningAnswer);
+        },
         showErrorMessage: async message => { errors.push(message); },
         showInformationMessage: async message => { information.push(message); },
         showQuickPick: async (items, options) => {
@@ -57,7 +67,7 @@ Module._load = function (name, ...args) {
     return originalLoad.call(this, name, ...args);
 };
 const { RectorSection } = require('../out/sections/rector/RectorSection');
-const { RECTOR_CONFIGURATION } = require('../out/sections/rector/RectorConfiguration');
+const RECTOR_CONFIGURATION = readFileSync(path.join(__dirname, '../assets/templates/rector.php'), 'utf8');
 const { sectionMarkup } = require('../out/sections/WebviewSection');
 Module._load = originalLoad;
 
@@ -82,6 +92,8 @@ beforeEach(async t => {
     vscode.workspace.textDocuments = [];
     vscode.window.activeTextEditor = undefined;
     warnings = [];
+    warningActions = [];
+    warningAnswer = undefined;
     errors = [];
     information = [];
     saveResult = true;
@@ -186,15 +198,55 @@ test('creates the supplied configuration in the project root instead of the acti
     const section = new RectorSection();
     assert.equal(await section.handleAction('createConfiguration'), true);
     assert.equal(await fs.readFile(path.join(project, 'rector.php'), 'utf8'), RECTOR_CONFIGURATION);
-    for (const pattern of ['*/doc/*', '*/bbdd/*', '*/.*']) {
-        assert.ok(RECTOR_CONFIGURATION.includes(`        '${pattern}',`), pattern);
+    for (const exclusion of ['doc', 'bbdd', 'rector.php', '*/.*']) {
+        assert.ok(RECTOR_CONFIGURATION.includes(`'${exclusion}'`), exclusion);
     }
     await assert.rejects(fs.stat(path.join(activeDirectory, 'rector.php')), { code: 'ENOENT' });
     assert.equal(information.length, 1);
+    assert.equal(warnings.length, 0);
     assert.equal(errors.length, 0);
 });
 
-test('preserves existing configurations, directories and symlinks, including dangling links', async () => {
+test('overwrites an existing configuration with the supplied template only after accepting the prompt', async () => {
+    const configuration = await writeProjectFile('rector.php', 'custom rules\n'.repeat(5000));
+    warningAnswer = 'Aceptar';
+    assert.equal(await new RectorSection().handleAction('createConfiguration'), true);
+    assert.ok(warnings[0].includes(configuration));
+    assert.match(warnings[0], /ya existe.*¿Deseas sobrescribirlo\?/);
+    assert.deepEqual(warningActions, [modalConfirmation]);
+    assert.equal(await fs.readFile(configuration, 'utf8'), RECTOR_CONFIGURATION);
+    assert.equal(information.length, 1);
+    assert.ok(information[0].includes(configuration));
+    assert.equal(errors.length, 0);
+});
+
+test('cancelling or dismissing the overwrite prompt preserves the configuration without a success message', async () => {
+    const configuration = await writeProjectFile('rector.php', 'custom rules');
+    const section = new RectorSection();
+    for (const answer of ['Cancelar', undefined]) {
+        warningAnswer = answer;
+        await section.handleAction('createConfiguration');
+        assert.equal(await fs.readFile(configuration, 'utf8'), 'custom rules');
+        assert.ok(warnings.at(-1).includes(configuration));
+        assert.deepEqual(warningActions.at(-1), modalConfirmation);
+    }
+    assert.equal(warnings.length, 2);
+    assert.equal(information.length, 0);
+    assert.equal(errors.length, 0);
+});
+
+test('reports overwrite failures with the configuration path after accepting the prompt', async () => {
+    const configuration = path.join(project, 'rector.php');
+    await fs.mkdir(configuration);
+    warningAnswer = 'Aceptar';
+    await new RectorSection().handleAction('createConfiguration');
+    assert.ok((await fs.stat(configuration)).isDirectory());
+    assert.equal(errors.length, 1);
+    assert.ok(errors[0].includes(configuration));
+    assert.equal(information.length, 0);
+});
+
+test('preserves existing configurations, directories and symlinks when the overwrite prompt is dismissed', async () => {
     const configuration = path.join(project, 'rector.php');
     const section = new RectorSection();
     await fs.writeFile(configuration, '<?php // project-specific rules\n');
@@ -260,6 +312,7 @@ test('refuses to run without root rector.php even if a parent config or rector.p
 test('executes a real process with explicit root config, literal paths and no override of configured source paths', async () => {
     const executable = await installRector();
     const section = await configure();
+    warningAnswer = 'Aceptar';
     assert.equal(await section.handleAction('refactorProject'), true);
     await taskHost.running;
     const invocation = JSON.parse(await fs.readFile(path.join(project, 'rector-invocation.json'), 'utf8'));
@@ -274,6 +327,8 @@ test('executes a real process with explicit root config, literal paths and no ov
     assert.equal(taskHost.runs[0].presentationOptions.panel, vscode.TaskPanelKind.Dedicated);
     assert.equal(taskHost.results[0].exitCode, 0);
     assert.equal(saveCalls, 1);
+    assert.match(warnings[0], /Rector modificará el código.*numerosas reglas de refactorización.*riesgo es elevado.*se requiere revisar los cambios/);
+    assert.deepEqual(warningActions, [modalConfirmation]);
     assert.equal(errors.length, 0);
     await assert.rejects(fs.stat(path.join(project, 'NEVER_EXECUTED')), { code: 'ENOENT' });
 });
@@ -285,6 +340,7 @@ test('does not execute when Rector is missing or saving documents fails', async 
     assert.equal(saveCalls, 0);
     await installRector();
     saveResult = false;
+    warningAnswer = 'Aceptar';
     await section.handleAction('refactorProject');
     assert.equal(saveCalls, 1);
     assert.equal(taskHost.runs.length, 0);
@@ -303,6 +359,7 @@ test('prefers project, Composer global and PATH installations in order', async (
     ];
     for (const candidate of candidates) await installRector(candidate);
     const section = await configure();
+    warningAnswer = 'Aceptar';
     for (const candidate of candidates) {
         await section.handleAction('refactorProject');
         await taskHost.running;
@@ -317,6 +374,7 @@ test('ignores directories and files without execution permissions while resolvin
     await fs.chmod(local, 0o644);
     const fallback = await installRector(path.join(process.env.PATH, 'rector'));
     const section = await configure();
+    warningAnswer = 'Aceptar';
     await section.handleAction('refactorProject');
     await taskHost.running;
     assert.equal(taskHost.runs.at(-1).execution.process, fallback);
@@ -337,6 +395,7 @@ test('uses the active project and re-resolves Rector when switching folders afte
     vscode.workspace.workspaceFolders.push({ uri: uri(otherProject) });
     vscode.window.activeTextEditor = { document: { uri: uri(path.join(otherProject, 'file.php')) } };
     await section.handleAction('createConfiguration');
+    warningAnswer = 'Aceptar';
     await section.handleAction('refactorProject');
     await taskHost.running;
     assert.equal(taskHost.runs[0].execution.process, executable);
@@ -348,6 +407,7 @@ test('uses the active project and re-resolves Rector when switching folders afte
 test('reports task startup errors and leaves nonzero process output to the task terminal', async () => {
     await installRector(undefined, 42);
     const section = await configure();
+    warningAnswer = 'Aceptar';
     taskHost.startError = new Error('task rejected');
     await section.handleAction('refactorProject');
     assert.match(errors[0], /No se pudo ejecutar Rector.*task rejected/);
@@ -386,10 +446,13 @@ test('project preview adds dry-run without overriding configured paths and leave
         `Rector — Previsualización\nProyecto: ${project}\n\nSalida de Rector\n\nFin de previsualización — Rector\nProyecto: ${project}\n`);
     assert.match(await fs.readFile(input, 'utf8'), /before Rector/);
     assert.equal(saveCalls, 1);
+    assert.equal(warnings.length, 0);
+    warningAnswer = 'Aceptar';
     await section.handleAction('refactorProject');
     await taskHost.running;
     assert.equal(taskHost.runs[1].name, 'Refactorizar (project)');
     assert.match(await fs.readFile(input, 'utf8'), /after Rector/);
+    assert.equal(warnings.length, 1);
 });
 
 test('previews and refactors only the active file, saving that document and preserving other files', async () => {
@@ -406,6 +469,8 @@ test('previews and refactors only the active file, saving that document and pres
     assert.ok(taskHost.results[0].stdout.startsWith(`Rector — Previsualización\nFichero: ${active}\n`));
     assert.ok(taskHost.results[0].stdout.endsWith(`Fin de previsualización — Rector\nFichero: ${active}\n`));
     assert.match(await fs.readFile(active, 'utf8'), /before Rector/);
+    assert.equal(warnings.length, 0);
+    warningAnswer = 'Aceptar';
     await section.handleAction('refactorSelectedFile');
     await taskHost.running;
     assert.deepEqual(taskHost.runs[1].execution.args, ['process', '--config', path.join(project, 'rector.php'), '--', active]);
@@ -416,6 +481,7 @@ test('previews and refactors only the active file, saving that document and pres
     assert.equal(saveCalls, 0);
     assert.equal(picks.length, 0);
     assert.equal(searchCalls.length, 0);
+    assert.equal(warnings.length, 1);
     assert.equal(taskHost.results.every(result => result.exitCode === 0), true);
     await assert.rejects(fs.stat(path.join(project, 'NEVER_EXECUTED')), { code: 'ENOENT' });
 });
@@ -439,10 +505,10 @@ test('without an active file, lists eligible project files with relative paths a
     await taskHost.running;
     const labels = picks[0].items.map(item => item.label);
     assert.deepEqual(labels, [...labels].sort((a, b) => a.localeCompare(b)));
-    for (const label of ['fuentes/chosen.php', 'docs/readme.md', 'rector.php']) {
+    for (const label of ['fuentes/chosen.php', 'docs/readme.md']) {
         assert.ok(labels.includes(label), label);
     }
-    for (const label of ['.hidden/config.txt', 'vendor/ignored-by-rector.php']) {
+    for (const label of ['.hidden/config.txt', 'vendor/ignored-by-rector.php', 'rector.php']) {
         assert.ok(!labels.includes(label), label);
     }
     assert.ok(!labels.some(label => label.includes('outside.php')));
@@ -459,6 +525,7 @@ test('without an active file, lists eligible project files with relative paths a
     assert.match(await fs.readFile(selected, 'utf8'), /before Rector/);
     vscode.window.activeTextEditor = undefined;
     beforePick = undefined;
+    warningAnswer = 'Aceptar';
     await section.handleAction('refactorSelectedFile');
     await taskHost.running;
     assert.deepEqual(taskHost.runs[1].execution.args, ['process', '--config', path.join(project, 'rector.php'), '--', selected]);
@@ -511,6 +578,7 @@ test('excludes hidden folders and every Rector skip path at any depth while keep
         '.rector.php',
         'fuentes/nested/.local.php',
         'fuentes/.env.local',
+        'fuentes/nested/rector.php',
         'gvHidraConfig.xml',
         'fuentes/nested/gvHidraConfigApp.xml'
     ];
@@ -518,7 +586,7 @@ test('excludes hidden folders and every Rector skip path at any depth while keep
     pickAnswer = 'fuentes/chosen.php';
     await section.handleAction('previewSelectedFile');
     await taskHost.running;
-    assert.deepEqual(picks[0].items.map(item => item.label), [...allowed, 'rector.php'].sort((a, b) => a.localeCompare(b)));
+    assert.deepEqual(picks[0].items.map(item => item.label), [...allowed].sort((a, b) => a.localeCompare(b)));
     const searchExclusion = searchCalls[0].exclude;
     for (const directory of excludedDirectories) {
         assert.ok(searchExclusion.includes(`**/${directory}/**`), directory);
@@ -553,12 +621,33 @@ test('failure to save the selected document prevents both preview and refactorin
     const section = await configure();
     await setActiveFile('fuentes/dirty.php', true);
     fileSaveResult = false;
+    warningAnswer = 'Aceptar';
     for (const action of ['previewSelectedFile', 'refactorSelectedFile']) {
         await section.handleAction(action);
     }
     assert.equal(fileSaveCalls, 2);
     assert.equal(saveCalls, 0);
     assert.equal(taskHost.runs.length, 0);
+});
+
+test('cancelling or dismissing execution warnings preserves files without saving or starting a task in either scope', async () => {
+    await installRector();
+    const section = await configure();
+    const input = await setActiveFile('rector-test-input.php', true);
+    for (const action of ['refactorProject', 'refactorSelectedFile']) {
+        for (const answer of ['Cancelar', undefined]) {
+            warningAnswer = answer;
+            assert.equal(await section.handleAction(action), true);
+            assert.match(warnings.at(-1), /Rector modificará el código.*numerosas reglas de refactorización.*riesgo es elevado.*se requiere revisar los cambios/);
+            assert.deepEqual(warningActions.at(-1), modalConfirmation);
+            assert.equal(taskHost.runs.length, 0);
+            assert.equal(saveCalls, 0);
+            assert.equal(fileSaveCalls, 0);
+            assert.equal(await fs.readFile(input, 'utf8'), '<?php // before Rector\n');
+        }
+    }
+    assert.equal(warnings.length, 4);
+    await assert.rejects(fs.stat(path.join(project, 'rector-invocation.json')), { code: 'ENOENT' });
 });
 
 test('selected-file actions use the active workspace root in a multi-root project', async () => {

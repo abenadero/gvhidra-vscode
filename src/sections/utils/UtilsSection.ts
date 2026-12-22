@@ -2,6 +2,7 @@ import { lstat, readdir, truncate, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { confirmAction } from '../../common/ConfirmAction';
 import { WebviewControls } from '../../webview/components/WebviewControls';
 import { sectionMarkup, WebviewSection } from '../WebviewSection';
 
@@ -135,6 +136,11 @@ export class UtilsSection extends WebviewSection {
      * @param version Directorio de logs de la versión de PHP solicitada.
      */
     private async clearPhpErrorLog(version: 'php74' | 'php84'): Promise<void> {
+        const phpVersion = version === 'php74' ? '7.4' : '8.4';
+        if (!await confirmAction(`¿Deseas vaciar el log de errores de PHP ${phpVersion}? Se perderá todo su contenido.`)) {
+            return;
+        }
+
         const log = join(homedir(), 'gvhidra', 'gvhidradev', 'logs', version, 'error.log');
         try {
             await truncate(log, 0);

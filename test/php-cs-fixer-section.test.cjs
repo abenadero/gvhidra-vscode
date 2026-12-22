@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
+const { readFileSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const Module = require('node:module');
 const os = require('node:os');
@@ -14,6 +15,11 @@ const realFixer = process.env.GVHIDRA_TEST_PHP_CS_FIXER;
 const systemPath = process.env.PATH;
 const uri = fsPath => ({ fsPath, scheme: 'file' });
 let sandbox, project, warnings, errors, information, terminalMessages, saveCalls, fileSaveCalls, saveResult, picks, pickAnswer, beforePick;
+let warningActions, warningAnswer;
+const modalConfirmation = {
+    options: { modal: true },
+    actions: [{ title: 'Aceptar' }, { title: 'Cancelar', isCloseAffordance: true }]
+};
 const vscode = {
     ...taskHost.api,
     FileType: { File: 1, Directory: 2 },
@@ -42,7 +48,11 @@ const vscode = {
         }
     },
     window: {
-        showWarningMessage: async message => { warnings.push(message); },
+        showWarningMessage: async (message, options, ...actions) => {
+            warnings.push(message);
+            warningActions.push({ options, actions });
+            return actions.find(action => action.title === warningAnswer);
+        },
         showErrorMessage: async message => { errors.push(message); },
         showInformationMessage: async message => { information.push(message); },
         createTerminal: options => ({ show: () => options.pty.open(), dispose() {} }),
@@ -60,7 +70,7 @@ Module._load = function (name, ...args) {
     return originalLoad.call(this, name, ...args);
 };
 const { PhpCsFixerSection } = require('../out/sections/php-cs-fixer/PhpCsFixerSection');
-const { PHP_CS_FIXER_CONFIGURATION } = require('../out/sections/php-cs-fixer/PhpCsFixerConfiguration');
+const PHP_CS_FIXER_CONFIGURATION = readFileSync(path.join(__dirname, '../assets/templates/php-cs-fixer.php'), 'utf8');
 Module._load = originalLoad;
 
 beforeEach(async t => {
@@ -83,6 +93,7 @@ beforeEach(async t => {
     vscode.workspace.textDocuments = [];
     vscode.window.activeTextEditor = undefined;
     warnings = []; errors = []; information = []; terminalMessages = []; picks = [];
+    warningActions = []; warningAnswer = undefined;
     saveCalls = 0; fileSaveCalls = 0; saveResult = true;
     pickAnswer = undefined; beforePick = undefined;
     taskHost.reset();
@@ -161,15 +172,56 @@ test('generates the updated configuration with the project root, shared exclusio
     assert.equal(configuration, PHP_CS_FIXER_CONFIGURATION);
     assert.ok(configuration.includes('        __DIR__,'));
     assert.ok(!configuration.includes("__DIR__ . '/fuentes'"));
-    for (const exclusion of ['doc', 'bbdd', '.svn', '.hg', 'gvHidraConfig*.xml', '.*']) {
+    for (const exclusion of ['doc', 'bbdd', '.svn', '.hg', 'gvHidraConfig*.xml', '.*', 'rector.php']) {
         assert.ok(configuration.includes(`'${exclusion}'`), exclusion);
     }
-    assert.match(configuration, /->setRiskyAllowed\(false\)/);
-    assert.match(configuration, /'single_quote' => false/);
+    assert.match(configuration, /->setRiskyAllowed\(true\)/);
+    assert.match(configuration, /Regla risky no autorizada:/);
+    assert.doesNotMatch(configuration, /'@PSR12'/);
     assert.equal(information.length, 1);
+    assert.equal(warnings.length, 0);
 });
 
-test('preserves existing configurations and symlinks and creates a file only once under concurrent clicks', async () => {
+test('overwrites an existing configuration with the supplied template only after accepting the prompt', async () => {
+    const configuration = await write('.php-cs-fixer.php', 'custom rules\n'.repeat(5000));
+    warningAnswer = 'Aceptar';
+    assert.equal(await new PhpCsFixerSection().handleAction('createConfiguration'), true);
+    assert.ok(warnings[0].includes(configuration));
+    assert.match(warnings[0], /ya existe.*¿Deseas sobrescribirlo\?/);
+    assert.deepEqual(warningActions, [modalConfirmation]);
+    assert.equal(await fs.readFile(configuration, 'utf8'), PHP_CS_FIXER_CONFIGURATION);
+    assert.equal(information.length, 1);
+    assert.ok(information[0].includes(configuration));
+    assert.equal(errors.length, 0);
+});
+
+test('cancelling or dismissing the overwrite prompt preserves the configuration without a success message', async () => {
+    const configuration = await write('.php-cs-fixer.php', 'custom rules');
+    const section = new PhpCsFixerSection();
+    for (const answer of ['Cancelar', undefined]) {
+        warningAnswer = answer;
+        await section.handleAction('createConfiguration');
+        assert.equal(await fs.readFile(configuration, 'utf8'), 'custom rules');
+        assert.ok(warnings.at(-1).includes(configuration));
+        assert.deepEqual(warningActions.at(-1), modalConfirmation);
+    }
+    assert.equal(warnings.length, 2);
+    assert.equal(information.length, 0);
+    assert.equal(errors.length, 0);
+});
+
+test('reports overwrite failures with the configuration path after accepting the prompt', async () => {
+    const configuration = path.join(project, '.php-cs-fixer.php');
+    await fs.mkdir(configuration);
+    warningAnswer = 'Aceptar';
+    await new PhpCsFixerSection().handleAction('createConfiguration');
+    assert.ok((await fs.stat(configuration)).isDirectory());
+    assert.equal(errors.length, 1);
+    assert.ok(errors[0].includes(configuration));
+    assert.equal(information.length, 0);
+});
+
+test('dismissed overwrite prompts preserve configurations and symlinks, including under concurrent clicks', async () => {
     const section = new PhpCsFixerSection();
     await Promise.all([section.handleAction('createConfiguration'), section.handleAction('createConfiguration')]);
     assert.equal(information.length, 1);
@@ -214,6 +266,8 @@ test('previews the project with --dry-run --diff and fixes configured paths with
     assert.equal(taskHost.results[0].stdout,
         `PHP CS Fixer — Previsualización\nProyecto: ${project}\n\nSalida de PHP CS Fixer\n\nFin de previsualización — PHP CS Fixer\nProyecto: ${project}\n`);
     assert.match(await fs.readFile(input, 'utf8'), /before Fixer/);
+    assert.equal(warnings.length, 0);
+    warningAnswer = 'Aceptar';
     await section.handleAction('fixProject');
     await taskHost.running;
     assert.deepEqual(taskHost.runs[1].execution.args, ['fix', `--config=${project}/.php-cs-fixer.php`, '--no-interaction']);
@@ -222,6 +276,9 @@ test('previews the project with --dry-run --diff and fixes configured paths with
     assert.equal(taskHost.runs[1].execution.options.cwd, project);
     assert.equal(taskHost.runs[1].presentationOptions.reveal, vscode.TaskRevealKind.Always);
     assert.equal(saveCalls, 2);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /PHP CS Fixer modificará el código.*Sonar.*riesgo es bajo.*se recomienda revisar los cambios/);
+    assert.deepEqual(warningActions, [modalConfirmation]);
     const invocation = JSON.parse(await fs.readFile(path.join(project, 'fixer-invocation.json'), 'utf8'));
     assert.equal(invocation.cwd, project);
     await assert.rejects(fs.stat(path.join(project, 'NEVER_EXECUTED')), { code: 'ENOENT' });
@@ -240,6 +297,8 @@ test('previews and fixes only the active PHP file, with intersection and literal
     assert.ok(taskHost.results[0].stdout.startsWith(`PHP CS Fixer — Previsualización\nFichero: ${input}\n`));
     assert.ok(taskHost.results[0].stdout.endsWith(`Fin de previsualización — PHP CS Fixer\nFichero: ${input}\n`));
     assert.match(await fs.readFile(input, 'utf8'), /before Fixer/);
+    assert.equal(warnings.length, 0);
+    warningAnswer = 'Aceptar';
     await section.handleAction('fixSelectedFile');
     await taskHost.running;
     assert.deepEqual(taskHost.runs[1].execution.args.slice(-3), ['--path-mode=intersection', '--', input]);
@@ -248,6 +307,7 @@ test('previews and fixes only the active PHP file, with intersection and literal
     assert.equal(fileSaveCalls, 2);
     assert.equal(saveCalls, 0);
     assert.equal(picks.length, 0);
+    assert.equal(warnings.length, 1);
     await assert.rejects(fs.stat(path.join(project, 'NEVER_EXECUTED')), { code: 'ENOENT' });
 });
 
@@ -256,8 +316,9 @@ test('without an active file, lists only PHP files and excludes hidden and ignor
     const section = await configure();
     const selected = await write('fuentes/chosen.php');
     await write('fuentes/other.php');
-    for (const file of ['readme.md', '.hidden.php', 'doc/file.php', 'fuentes/bbdd/file.php', 'fuentes/vendor/file.php', 'fuentes/.cache/file.php', 'igep/file.php']) await write(file);
+    for (const file of ['readme.md', '.hidden.php', 'doc/file.php', 'fuentes/bbdd/file.php', 'fuentes/vendor/file.php', 'fuentes/.cache/file.php', 'igep/file.php', 'rector.php', 'fuentes/nested/rector.php']) await write(file);
     pickAnswer = 'fuentes/chosen.php';
+    warningAnswer = 'Aceptar';
     for (const action of ['previewSelectedFile', 'fixSelectedFile']) {
         await section.handleAction(action);
         await taskHost.running;
@@ -314,10 +375,32 @@ test('failed saves prevent project and selected-file previews and corrections', 
     const section = await configure();
     activate(await write('fuentes/dirty.php'), true);
     saveResult = false;
+    warningAnswer = 'Aceptar';
     for (const action of ['previewProject', 'fixProject', 'previewSelectedFile', 'fixSelectedFile']) await section.handleAction(action);
     assert.equal(saveCalls, 2);
     assert.equal(fileSaveCalls, 2);
     assert.equal(taskHost.runs.length, 0);
+});
+
+test('cancelling or dismissing execution warnings preserves files without saving or starting a task in either scope', async () => {
+    await installFixer();
+    const section = await configure();
+    const input = await write('fuentes/project.php');
+    activate(input, true);
+    for (const action of ['fixProject', 'fixSelectedFile']) {
+        for (const answer of ['Cancelar', undefined]) {
+            warningAnswer = answer;
+            assert.equal(await section.handleAction(action), true);
+            assert.match(warnings.at(-1), /PHP CS Fixer modificará el código.*Sonar.*riesgo es bajo.*se recomienda revisar los cambios/);
+            assert.deepEqual(warningActions.at(-1), modalConfirmation);
+            assert.equal(taskHost.runs.length, 0);
+            assert.equal(saveCalls, 0);
+            assert.equal(fileSaveCalls, 0);
+            assert.equal(await fs.readFile(input, 'utf8'), '<?php // before Fixer\n');
+        }
+    }
+    assert.equal(warnings.length, 4);
+    await assert.rejects(fs.stat(path.join(project, 'fixer-invocation.json')), { code: 'ENOENT' });
 });
 
 test('task startup failures and missing executables are visible', async () => {
@@ -388,6 +471,7 @@ test('real PHP CS Fixer respects dry runs, the supplied configuration and exclus
     await taskHost.running;
     assert.equal(taskHost.results.at(-1).exitCode, 8);
     assert.equal(await fs.readFile(input, 'utf8'), source);
+    warningAnswer = 'Aceptar';
     await section.handleAction('fixSelectedFile');
     await taskHost.running;
     assert.equal(taskHost.results.at(-1).exitCode, 0);

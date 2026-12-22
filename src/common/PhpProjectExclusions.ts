@@ -1,4 +1,4 @@
-/** Exclusiones compartidas por las plantillas PHP y sus selectores de ficheros. */
+/** Exclusiones comunes de los selectores de ficheros para las herramientas PHP. */
 export const PHP_PROJECT_EXCLUDED_DIRECTORIES = [
     'igep',
     'templates_c',
@@ -14,7 +14,7 @@ export const PHP_PROJECT_EXCLUDED_DIRECTORIES = [
     '.hg'
 ] as const;
 
-export const PHP_PROJECT_EXCLUDED_FILE_PATTERNS = ['.*', 'gvHidraConfig*.xml'] as const;
+export const PHP_PROJECT_EXCLUDED_FILE_PATTERNS = ['.*', 'gvHidraConfig*.xml', 'rector.php'] as const;
 
 export const PHP_PROJECT_EXCLUDED_PATHS = [
     ...PHP_PROJECT_EXCLUDED_DIRECTORIES.map(directory => `*/${directory}/*`),

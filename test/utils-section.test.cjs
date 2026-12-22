@@ -6,6 +6,7 @@ const path = require('node:path');
 const { beforeEach, test } = require('node:test');
 
 let testHome, errors, information, opened, shown, progress, progressGate;
+let confirmations, confirmationAnswer;
 let failedReadPath, failedDeletePath, failedTruncatePath;
 const vscode = {
     Uri: { file: fsPath => ({ fsPath, scheme: 'file' }) },
@@ -24,6 +25,10 @@ const vscode = {
             return task();
         },
         showTextDocument: async (document, options) => { shown.push({ document, options }); },
+        showWarningMessage: async (message, options, ...actions) => {
+            confirmations.push({ message, options, actions });
+            return actions.find(action => action.title === confirmationAnswer);
+        },
         showErrorMessage: async message => { errors.push(message); },
         showInformationMessage: async message => { information.push(message); }
     }
@@ -58,6 +63,8 @@ beforeEach(async t => {
     t.after(() => fs.rm(sandbox, { recursive: true, force: true }));
     await fs.mkdir(path.join(testHome, 'gvhidra'));
     errors = [];
+    confirmations = [];
+    confirmationAnswer = undefined;
     information = [];
     opened = [];
     shown = [];
@@ -201,6 +208,7 @@ test('opens both PHP error logs in separate non-preview editor tabs', async () =
     assert.deepEqual(opened.map(document => document.uri.fsPath), [php74, php84]);
     assert.deepEqual(shown.map(entry => entry.document.text), ['PHP 7.4 error', 'PHP 8.4 error']);
     assert.ok(shown.every(entry => entry.options.preview === false));
+    assert.equal(confirmations.length, 0);
     assert.equal(errors.length, 0);
 });
 
@@ -216,7 +224,28 @@ test('missing PHP logs report their paths without opening or creating files', as
     assert.equal(information.length, 0);
 });
 
-test('clears each PHP error log in place and allows an existing writer to keep logging', async () => {
+test('cancelling or dismissing the modal preserves the selected PHP log', async () => {
+    const section = new UtilsSection();
+    for (const [version, label] of [['74', '7.4'], ['84', '8.4']]) {
+        const file = await write(`gvhidra/gvhidradev/logs/php${version}/error.log`, 'Keep this error');
+        for (const answer of ['Cancelar', undefined]) {
+            confirmationAnswer = answer;
+            const count = confirmations.length;
+            assert.equal(await section.handleAction(`clearPhp${version}ErrorLog`), true);
+            assert.equal(confirmations.length, count + 1);
+            const { message, options, actions } = confirmations.at(-1);
+            assert.ok(message.includes(`PHP ${label}`));
+            assert.equal(options.modal, true);
+            assert.deepEqual(actions, [{ title: 'Aceptar' }, { title: 'Cancelar', isCloseAffordance: true }]);
+            assert.equal(await fs.readFile(file, 'utf8'), 'Keep this error');
+        }
+    }
+    assert.deepEqual(information, []);
+    assert.deepEqual(errors, []);
+});
+
+test('accepting clears each PHP error log in place and allows an existing writer to keep logging', async () => {
+    confirmationAnswer = 'Aceptar';
     const section = new UtilsSection();
     const php74 = await write('gvhidra/gvhidradev/logs/php74/error.log', 'PHP 7.4 error');
     const php84 = await write('gvhidra/gvhidradev/logs/php84/error.log', 'PHP 8.4 error');
@@ -248,6 +277,7 @@ test('clears each PHP error log in place and allows an existing writer to keep l
 });
 
 test('clearing a missing PHP log reports an error without creating the file', async () => {
+    confirmationAnswer = 'Aceptar';
     const section = new UtilsSection();
     for (const version of ['74', '84']) {
         const file = path.join(testHome, 'gvhidra', 'gvhidradev', 'logs', `php${version}`, 'error.log');
@@ -261,6 +291,7 @@ test('clearing a missing PHP log reports an error without creating the file', as
 });
 
 test('a failure to clear a PHP log preserves its contents and reports no success', async () => {
+    confirmationAnswer = 'Aceptar';
     const file = await write('gvhidra/gvhidradev/logs/php74/error.log', 'Keep this error');
     failedTruncatePath = file;
     const section = new UtilsSection();
